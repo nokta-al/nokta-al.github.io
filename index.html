@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Nokta Al</title>
+<meta name="description" content="Telefonla arazi noktası alır, NetCAD için dosya verir.">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#14378f">
+<meta name="format-detection" content="telephone=no, address=no, date=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Nokta Al">
+<link rel="apple-touch-icon" href="simge/simge-180.png">
+<link rel="icon" type="image/png" sizes="192x192" href="simge/simge-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="app" id="app" data-sekme="olc">
+
+  <div class="pafta" id="pafta">
+    <canvas id="cizim" aria-hidden="true"></canvas>
+    <header class="ust" id="ust">
+      <button type="button" class="proje" id="projeAc" aria-haspopup="dialog"><b id="projeAd"></b><svg viewBox="0 0 12 8" width="12" height="8" aria-hidden="true"><path d="M1 1.5 6 6.5 11 1.5" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+      <span class="dilim" id="dilim"></span>
+    </header>
+
+    <div class="okunan" id="okunan">
+      <p class="buyuk"><span id="hata">—</span></p>
+      <p id="hataSoz"></p>
+      <p id="oneri"></p>
+    </div>
+
+    <div class="engel" id="engel" hidden>
+      <h2 id="engelBas"></h2>
+      <div id="engelYazi"></div>
+      <button type="button" class="beyaz" id="engelDugme"></button>
+    </div>
+
+    <div class="onizle" id="onizle" hidden>
+      <p id="onizleAd"></p>
+      <pre id="onizleYazi" tabindex="0" aria-label="NetCAD dosyasının önizlemesi"></pre>
+    </div>
+
+    <button type="button" class="sigdir" id="sigdir" hidden>Sığdır</button>
+  </div>
+
+  <div class="jalon" id="jalon" role="progressbar" aria-label="Ölçüm süresi" aria-valuemin="0" aria-valuemax="100"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+
+  <section class="kagit k-olc" id="k-olc" aria-label="Ölç">
+    <dl class="koord" id="koord">
+      <div><dt><b>Y</b> sağa</dt><dd id="vY">—</dd></div>
+      <div><dt><b>X</b> yukarı</dt><dd id="vX">—</dd></div>
+      <div><dt><b>Z</b> kot <span id="vZh"></span></dt><dd id="vZ">—</dd></div>
+    </dl>
+    <div class="yer">
+      <form id="olcForm" autocomplete="off">
+        <div class="satir">
+          <label class="ad"><span>Nokta adı</span><input id="ad" type="text" maxlength="24" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="done"></label>
+          <fieldset class="sure"><legend>Ölçüm süresi</legend>
+            <div class="secenek" id="sureler">
+              <label><input type="radio" name="sure" value="10"><span>10 sn</span></label>
+              <label><input type="radio" name="sure" value="30"><span>30 sn</span></label>
+              <label><input type="radio" name="sure" value="60"><span>1 dk</span></label>
+              <label><input type="radio" name="sure" value="120"><span>2 dk</span></label>
+            </div>
+          </fieldset>
+        </div>
+        <div class="kodlar" id="kodlar" role="radiogroup" aria-label="Nokta kodu"></div>
+        <button type="submit" class="kirmizi" id="al">Nokta al</button>
+      </form>
+      <div class="olcuyor" id="olcuyor">
+        <p id="olcAd"></p>
+        <dl>
+          <div><dt>Okuma</dt><dd id="oN">0</dd></div>
+          <div><dt>Dağılım</dt><dd id="oD">—</dd></div>
+          <div><dt>Kalan</dt><dd id="oK">—</dd></div>
+        </dl>
+        <div class="ikili">
+          <button type="button" class="cerceve" id="vazgec">Vazgeç</button>
+          <button type="button" class="koyu" id="simdi">Şimdi kaydet</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="kagit k-liste" id="k-noktalar" aria-label="Noktalar" hidden>
+    <div id="bos" class="bos"><p>Bu projede henüz nokta yok.</p><button type="button" class="koyu" id="ilkNokta">İlk noktayı al</button></div>
+    <ul id="liste"></ul>
+  </section>
+
+  <section class="kagit k-gonder" id="k-gonder" aria-label="Gönder" hidden>
+    <ul class="dosyalar">
+      <li><button type="button" data-dosya="ncn"><span><b>NetCAD nokta dosyası</b><small>NCN: ad, Y, X, Z sırasıyla nokta listesi</small></span><em>NCN</em></button></li>
+      <li><button type="button" data-dosya="dxf"><span><b>NetCAD ve AutoCAD çizimi</b><small>DXF: nokta, ad ve kot yazısı; her kod ayrı tabakada</small></span><em>DXF</em></button></li>
+      <li><button type="button" data-dosya="csv"><span><b>Excel tablosu</b><small>CSV: koordinat, hata, tarih ve notlar</small></span><em>CSV</em></button></li>
+      <li><button type="button" data-dosya="kml"><span><b>Google Earth</b><small>KML: noktaları uydu görüntüsünde kontrol için</small></span><em>KML</em></button></li>
+    </ul>
+    <label class="anahtar"><span>DXF’e hata dairelerini ekle</span><input type="checkbox" id="daire"></label>
+    <div class="bilgi">
+      <p id="gSistem"></p>
+      <p id="gHata"></p>
+      <p id="gKot" hidden></p>
+    </div>
+  </section>
+
+  <nav class="sekme" aria-label="Bölümler">
+    <button type="button" data-sekme="olc" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><path d="M12 2v6M12 16v6M2 12h6M16 12h6"/></svg>Ölç</button>
+    <button type="button" data-sekme="noktalar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18 10 7l5 7 5-9"/><circle class="d" cx="4" cy="18" r="2"/><circle class="d" cx="10" cy="7" r="2"/><circle class="d" cx="15" cy="14" r="2"/><circle class="d" cx="20" cy="5" r="2"/></svg>Noktalar</button>
+    <button type="button" data-sekme="gonder"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7.5 7.5 12 3l4.5 4.5M5 12v8h14v-8"/></svg>Gönder</button>
+  </nav>
+
+  <div class="tost" id="tost" role="status" aria-live="polite" hidden><span id="tostYazi"></span><button type="button" id="tostDugme" hidden></button></div>
+</div>
+
+<dialog id="d-nokta" class="sayfa" aria-labelledby="nBas">
+  <div class="tutamak"><h2 id="nBas">Nokta</h2><button type="button" class="kapat" data-kapat>Bitti</button></div>
+  <label class="alan"><span>Nokta adı</span><input id="nAd" type="text" maxlength="24" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="done"></label>
+  <p class="uyari" id="nUyari" hidden></p>
+  <div class="kodlar" id="nKodlar" role="radiogroup" aria-label="Nokta kodu"></div>
+  <label class="alan"><span>Not</span><textarea id="nNot" rows="2" maxlength="300"></textarea></label>
+  <dl class="tablo" id="nTablo"></dl>
+  <div class="ikili">
+    <button type="button" class="cerceve" id="nKopya">Koordinatı kopyala</button>
+    <a class="cerceve" id="nHarita" target="_blank" rel="noopener">Haritada aç</a>
+  </div>
+  <button type="button" class="sil" id="nSil">Noktayı sil</button>
+</dialog>
+
+<dialog id="d-proje" class="sayfa" aria-labelledby="pBas">
+  <div class="tutamak"><h2 id="pBas">Projeler</h2><button type="button" class="kapat" data-kapat>Bitti</button></div>
+  <ul class="projeler" id="projeler"></ul>
+  <button type="button" class="cerceve genis" id="pYeni">Yeni proje</button>
+  <h3>Açık proje</h3>
+  <label class="alan"><span>Proje adı</span><input id="pAd" type="text" maxlength="40" autocorrect="off" spellcheck="false" enterkeyhint="done"></label>
+  <label class="alan"><span>Koordinat sistemi</span><select id="pSistem"></select></label>
+  <p class="ipucu" id="pIpucu"></p>
+  <button type="button" class="sil" id="pSil">Projeyi sil</button>
+  <h3>Kodlar</h3>
+  <ul class="kodduzen" id="kodDuzen"></ul>
+  <form class="satir" id="kodForm"><label class="alan"><span>Yeni kod</span><input id="kodYeni" type="text" maxlength="24" autocorrect="off" enterkeyhint="done"></label><button type="submit" class="cerceve">Ekle</button></form>
+  <h3>Program</h3>
+  <label class="anahtar"><span>Ölçüm bitince sesle uyar</span><input type="checkbox" id="ses"></label>
+  <button type="button" class="cerceve genis" id="kur" hidden>Telefona yükle</button>
+  <div class="ikili"><button type="button" class="cerceve" id="yedekAl">Yedek al</button><button type="button" class="cerceve" id="yedekYukle">Yedeği geri yükle</button></div>
+  <input type="file" id="yedekDosya" accept=".json,application/json" hidden>
+  <p class="ipucu" id="pHakkinda"></p>
+</dialog>
+
+<section class="kurulum" id="kurulum" hidden aria-labelledby="kBas">
+  <div class="jalon" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <h1 id="kBas">Önce ana ekrana ekleyin</h1>
+  <p>Program böylece internetsiz açılır ve noktalar telefonda kalıcı durur. Tarayıcıda aldığınız noktalar, kurduğunuz programa geçmez.</p>
+  <ol>
+    <li><span>Safari’de <b>Paylaş</b> düğmesine dokunun. Görünmüyorsa önce <b>•••</b> düğmesine dokunun.</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7.5 7.5 12 3l4.5 4.5M7 10H5v10h14V10h-2"/></svg></li>
+    <li><span>Listeden <b>Ana Ekrana Ekle</b>’yi seçin.</span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8.5v7M8.5 12h7"/></svg></li>
+    <li><span><b>Ekle</b>’ye dokunun, sonra ana ekrandaki <b>Nokta Al</b> simgesinden açın.</span><img src="simge/simge-180.png" alt="" width="44" height="44"></li>
+  </ol>
+  <button type="button" class="cizgisiz" id="kurmadan">Kurmadan dene</button>
+</section>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
