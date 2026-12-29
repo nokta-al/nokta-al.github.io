@@ -1,17 +1,18 @@
 import { SISTEMLER, sistem, onerilenSistem, projeksiyon, dilimDisi, kot } from './koordinat.js';
 import { Olcum, fark } from './olcum.js';
 import * as dosya from './dosya.js';
-import { depo, kimlik, yeniProje } from './depo.js';
+import { depo, kimlik, yeniProje, noktaSayisi } from './depo.js';
 import { Konum, IOS, ANDROID, YUKSEKLIK_TURU } from './konum.js';
 import { hedefCiz, hedefOlcek, krokiCiz, krokiSigdir } from './cizim.js';
+import { metreKur, cm } from './metre.js';
 
-export const SURUM = '1.0';
+export const SURUM = '2.0';
 const EN_AZ = 3;                       // bir nokta için gereken en az okuma
 const $ = id => document.getElementById(id);
 const app = $('app'), cizim = $('cizim');
 const yap = (etiket, ozellik = {}, ...cocuk) => { const e = Object.assign(document.createElement(etiket), ozellik); e.append(...cocuk); return e; };
 
-let okuma = null, okumaAni = 0, iz = [], olcum = null, sekme = 'olc', engelTuru = null, olcek = 10, gorunum = null, elle = false, yerler = [], secili = null;
+let okuma = null, okumaAni = 0, iz = [], olcum = null, sekme = 'olc', engelTuru = null, olcek = 10, gorunum = null, elle = false, yerler = [], secili = null, degisim = 0, gonderTur = null, metreAni = -1e9;
 
 /* ---------- Sayı yazımı ---------- */
 const kisa = (v, b = 1) => v == null ? '—' : v.toFixed(b).replace('.', ',');
@@ -28,17 +29,19 @@ const hataYaz = h => h >= 1000 ? `±${kisa(h / 1000, h >= 10000 ? 0 : 1)} km` : 
 const proje = () => depo.proje;
 const sis = () => proje().sistem || 'tm36';
 const hesapla = (n, s = sis()) => ({ ...n, ...projeksiyon(n.enlem, n.boylam, s), z: kot(n.h, n.hTur, n.enlem, n.boylam) });
-const hepsi = () => proje().noktalar.map(n => hesapla(n));
-function kaydet() { if (!depo.kaydet()) tost('Telefonda yer kalmadı. Noktaları Gönder bölümünden dışarı alın.'); }
+// GPS ile alınanlar ve metreyle ölçülenler, alınış sırasıyla
+const hepsi = () => [...proje().noktalar.map(n => hesapla(n)), ...metre.noktalar()].sort((a, b) => a.zaman - b.zaman);
+function kaydet() { degisim++; if (!depo.kaydet()) tost('Telefonda yer kalmadı. Noktaları Gönder bölümünden dışarı alın.'); }
 
-function sonrakiAd() {
-  const adlar = new Set(proje().noktalar.map(n => dosya.duz(n.ad).toUpperCase()));
-  let on = 'N', no = 0, en = 1;
-  for (let i = proje().noktalar.length - 1; i >= 0; i--) { const m = proje().noktalar[i].ad.match(/^(.*?)(\d{1,9})$/); if (m) { on = m[1]; no = +m[2]; en = m[2].length; break; } }
+const adliler = () => [...proje().noktalar, ...proje().yeni, ...proje().bilinen];
+function siradaki(liste, on) { // listedeki son adın devamı
+  const adlar = new Set(adliler().map(n => dosya.duz(n.ad).toUpperCase())); let no = 0, en = 1;
+  for (let i = liste.length - 1; i >= 0; i--) { const m = liste[i].ad.match(/^(.*?)(\d{1,9})$/); if (m) { on = m[1]; no = +m[2]; en = m[2].length; break; } }
   let ad; do { no++; ad = on + String(no).padStart(en, '0'); } while (adlar.has(dosya.duz(ad).toUpperCase()));
   return ad;
 }
-const adVar = (ad, haric) => proje().noktalar.some(n => n.id !== haric && dosya.duz(n.ad).toUpperCase() === dosya.duz(ad).toUpperCase());
+const sonrakiAd = () => siradaki(proje().noktalar, 'N');
+const adVar = (ad, haric) => adliler().some(n => n.id !== haric && dosya.duz(n.ad).toUpperCase() === dosya.duz(ad).toUpperCase());
 
 /* ---------- Bildirim ---------- */
 let tostSaat;
@@ -54,9 +57,10 @@ const konum = new Konum({
     okuma = r; okumaAni = performance.now(); iz.push(r); if (iz.length > 30) iz.shift();
     if (!proje().sistem) { proje().sistem = onerilenSistem(r.boylam); kaydet(); basliklar(); }
     if (olcum) olcum.motor.ekle(r); else engel(r.hata >= 1000 ? 'kaba' : null);
+    if (sekme === 'metre' && performance.now() - metreAni > 5000) { metreAni = performance.now(); metre.konumGeldi(); } // yakınlık ve dilim uyarıları güncellensin
     olcGoster();
   },
-  hata(tur) { if (tur !== 'bekle' || !okuma) engel(tur); if (tur === 'red' && olcum) olcBirak(); }
+  hata(tur) { if (tur !== 'bekle' || !okuma) { if (tur === 'red' && engelTuru !== 'red' && sekme === 'metre') tost('Konum izni kapalı. Nasıl açılacağı GPS bölümünde yazar.', 'Göster', () => sekmeAc('olc')); engel(tur); } if (tur === 'red') metre.konumYok(); if (tur === 'red' && olcum) olcBirak(); }
 });
 
 const AYAR_YOLU = 'Ayarlar > Gizlilik ve Güvenlik > Konum Servisleri';
@@ -82,7 +86,8 @@ function engel(tur) {
   }
   olcGoster();
 }
-$('engelDugme').onclick = () => { depo.ayar.konumAcik = true; kaydet(); engel('bekle'); konum.basla(); };
+const konumAc = () => { depo.ayar.konumAcik = true; kaydet(); engel('bekle'); konum.basla(); };
+$('engelDugme').onclick = $('mKonum').onclick = konumAc;
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { if (konum.acik) konum.birak(); }
@@ -90,9 +95,9 @@ document.addEventListener('visibilitychange', () => {
 });
 
 /* ---------- Ölç ekranı ---------- */
-const eskiMi = () => okuma && performance.now() - okumaAni > 10000;
+const eskiMi = () => okuma && performance.now() - okumaAni > 10000, krokiMi = () => sekme === 'noktalar' || sekme === 'metre';
 function olcGoster() {
-  if (sekme !== 'olc') { if (sekme === 'noktalar') ciz(); return; }
+  if (sekme !== 'olc') { if (krokiMi()) ciz(); return; }
   const s = olcum ? olcum.motor.sonuc() : null;
   const g = s || (olcum || engelTuru === 'kaba' ? null : okuma), eski = !olcum && eskiMi();
   app.classList.toggle('eski', !!eski);
@@ -131,11 +136,11 @@ function ciz(s = olcum?.motor.sonuc()) {
     const g = s || okuma, dizi = olcum ? olcum.motor.okumalar : iz;
     olcek = g ? hedefOlcek(g.hata) : 10;
     hedefCiz(cizim, { ust, olcek, zemin: getComputedStyle($('pafta')).backgroundColor, hata: g ? g.hata : null, olcum: !!olcum, noktalar: g ? dizi.map((r, i) => ({ ...fark(g, r), al: s ? s.alinan[i] : true })) : [] });
-  } else if (sekme === 'noktalar') {
-    const n = hepsi();
-    if (!elle || !gorunum) gorunum = krokiSigdir(cizim.clientWidth, cizim.clientHeight, ust + 26, 44, n);
-    yerler = krokiCiz(cizim, gorunum, { ust, noktalar: n, secili, ben: okuma && !eskiMi() && okuma.hata < 1000 ? projeksiyon(okuma.enlem, okuma.boylam, sis()) : null });
-    $('sigdir').hidden = !elle;
+  } else if (krokiMi()) {
+    const k = sekme === 'metre' ? metre.kroki() : { noktalar: hepsi().map(p => p.metre ? { ...p, tur: 'metre', dolu: p.kabul } : p), ben: okuma && !eskiMi() && okuma.hata < 1000 ? projeksiyon(okuma.enlem, okuma.boylam, sis()) : null };
+    if (!elle || !gorunum) gorunum = krokiSigdir(cizim.clientWidth, cizim.clientHeight, ust + 26, 44, k.sigdir ?? k.noktalar);
+    yerler = krokiCiz(cizim, gorunum, { ...k, ust, secili, zemin: getComputedStyle($('pafta')).backgroundColor });
+    $('sigdir').hidden = !elle || !gorunum; $('mKonum').hidden = sekme !== 'metre' || !proje().bilinen.length || konum.acik;
   }
 }
 
@@ -193,25 +198,28 @@ function kodDugmeleri(yer, secim, degisti) {
   }));
   const s = yer.querySelector('[aria-checked="true"]'); if (s) yer.scrollLeft = Math.max(0, s.offsetLeft - yer.offsetLeft - 60);
 }
+const taze = () => okuma && !eskiMi() && !engelTuru ? okuma : null;
 const olcKodlari = () => kodDugmeleri($('kodlar'), depo.ayar.kod, k => { depo.ayar.kod = k; kaydet(); });
 
 /* ---------- Sekmeler ---------- */
 function sekmeAc(s) {
   if (olcum) return;
   sekme = s; app.dataset.sekme = s; secili = null; elle = false;
-  for (const [ad, id] of [['olc', 'k-olc'], ['noktalar', 'k-noktalar'], ['gonder', 'k-gonder']]) $(id).hidden = ad !== s;
+  for (const ad of ['olc', 'metre', 'noktalar', 'gonder']) $('k-' + ad).hidden = ad !== s;
   for (const b of document.querySelectorAll('.sekme button')) b.dataset.sekme === s ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
-  $('onizle').hidden = s !== 'gonder'; if (s !== 'noktalar') $('sigdir').hidden = true;
+  if ($('tostDugme').textContent === 'Göster') $('tost').hidden = true;
+  $('onizle').hidden = s !== 'gonder'; $('mGiris').hidden = true; if (!krokiMi()) $('sigdir').hidden = true; if (s !== 'metre') $('mKonum').hidden = true;
   hepsiniGoster();
 }
 for (const b of document.querySelectorAll('.sekme button')) b.onclick = () => sekmeAc(b.dataset.sekme);
-$('ilkNokta').onclick = () => sekmeAc('olc');
+$('ilkNokta').onclick = () => sekmeAc(proje().bilinen.length ? 'metre' : 'olc');
 
 function basliklar() { $('projeAd').textContent = proje().ad; $('dilim').textContent = proje().sistem ? sistem(sis()).kisa : ''; $('projeAc').setAttribute('aria-label', `Proje: ${proje().ad}. Projeler ve ayarlar`); }
-function sekmeSayisi() { const n = proje().noktalar.length; document.querySelector('.sekme [data-sekme="noktalar"]').lastChild.textContent = n ? `Noktalar (${n})` : 'Noktalar'; }
+function sekmeSayisi() { const n = hepsi().length; document.querySelector('.sekme [data-sekme="noktalar"]').lastChild.textContent = n ? `Noktalar (${n})` : 'Noktalar'; }
 function hepsiniGoster() {
   basliklar(); sekmeSayisi();
   if (sekme === 'olc') olcGoster();
+  if (sekme === 'metre') { metre.goster(); ciz(); }
   if (sekme === 'noktalar') { liste(); ciz(); }
   if (sekme === 'gonder') gonderGoster();
 }
@@ -222,9 +230,9 @@ function liste() {
   $('liste').replaceChildren(...n.map(p => {
     const b = yap('button', { type: 'button' },
       yap('span', { className: 'a' }, yap('b', { textContent: p.ad }), p.kod ? yap('small', { textContent: p.kod }) : ''),
-      yap('span', { className: 'h' + (p.daginik || p.hata > 10 ? ' zayif' : ''), textContent: hataYaz(p.hata) }),
+      p.metre ? yap('span', { className: 'h ' + metre.kisaDurum(p.id)[1], textContent: metre.kisaDurum(p.id)[0] }) : yap('span', { className: 'h' + (p.daginik || p.hata > 10 ? ' zayif' : ''), textContent: hataYaz(p.hata) }),
       yap('span', { className: 'k' }, yap('span', { textContent: uzun(p.y) }), yap('span', { textContent: uzun(p.x) }), yap('span', { textContent: uzun(p.z) })));
-    b.onclick = () => noktaAc(p.id); return yap('li', {}, b);
+    b.onclick = () => p.metre ? metre.ac(p.id) : noktaAc(p.id); return yap('li', {}, b);
   }));
 }
 
@@ -258,7 +266,7 @@ $('d-nokta').addEventListener('close', () => { secili = null; acikNokta = null; 
 const parmak = new Map(); let bas = null;
 const yerel = e => { const r = cizim.getBoundingClientRect(); return { a: e.clientX - r.left, b: e.clientY - r.top }; };
 function yakinlastir(a, b, k) { const g = gorunum, y = g.y + (a - g.ox) / g.s, x = g.x - (b - g.oy) / g.s, s = Math.min(200, Math.max(.0005, g.s * k)); gorunum = { s, y, x, ox: a, oy: b }; elle = true; }
-cizim.addEventListener('pointerdown', e => { if (sekme !== 'noktalar' || !gorunum) return; cizim.setPointerCapture(e.pointerId); parmak.set(e.pointerId, yerel(e)); bas = parmak.size === 1 ? { ...yerel(e), t: performance.now() } : null; });
+cizim.addEventListener('pointerdown', e => { if (!krokiMi() || !gorunum) return; cizim.setPointerCapture(e.pointerId); parmak.set(e.pointerId, yerel(e)); bas = parmak.size === 1 ? { ...yerel(e), t: performance.now() } : null; });
 cizim.addEventListener('pointermove', e => {
   const o = parmak.get(e.pointerId); if (!o || !gorunum) return; const n = yerel(e);
   if (parmak.size === 1) { if (bas && Math.hypot(n.a - bas.a, n.b - bas.b) < 6) return; bas = null; gorunum = { ...gorunum, ox: gorunum.ox + n.a - o.a, oy: gorunum.oy + n.b - o.b }; elle = true; }
@@ -267,31 +275,41 @@ cizim.addEventListener('pointermove', e => {
 });
 const birak = e => {
   parmak.delete(e.pointerId);
-  if (e.type === 'pointerup' && bas && sekme === 'noktalar') { const y = yerler.map(p => ({ id: p.id, u: Math.hypot(p.a - bas.a, p.b - bas.b) })).sort((p, q) => p.u - q.u)[0]; if (y && y.u < 26) noktaAc(y.id); }
+  if (e.type === 'pointerup' && bas && krokiMi()) { const y = yerler.map(p => ({ id: p.id, u: Math.hypot(p.a - bas.a, p.b - bas.b) })).sort((p, q) => p.u - q.u)[0]; if (y && y.u < 26) proje().noktalar.some(n => n.id === y.id) ? noktaAc(y.id) : metre.ac(y.id); }
   bas = null;
 };
 cizim.addEventListener('pointerup', birak); cizim.addEventListener('pointercancel', birak);
-cizim.addEventListener('wheel', e => { if (sekme !== 'noktalar' || !gorunum) return; e.preventDefault(); const n = yerel(e); yakinlastir(n.a, n.b, Math.exp(-e.deltaY / 400)); ciz(); }, { passive: false });
+cizim.addEventListener('wheel', e => { if (!krokiMi() || !gorunum) return; e.preventDefault(); const n = yerel(e); yakinlastir(n.a, n.b, Math.exp(-e.deltaY / 400)); ciz(); }, { passive: false });
 $('sigdir').onclick = () => { elle = false; ciz(); };
 
 /* ---------- Gönder ---------- */
+// Metreyle ölçülenlerden yalnızca hatası 7 cm'nin altında olanlar dosyaya girer
+function gidecek() {
+  const m = metre.noktalar().filter(p => p.kabul), g = proje().noktalar.length, tur = gonderTur ?? (m.length || !g ? 'metre' : 'gps');
+  return { tur, ikisi: g > 0 && proje().yeni.length > 0, n: hepsi().filter(p => p.metre ? p.kabul && tur !== 'gps' : tur !== 'metre') };
+}
 function gonderGoster() {
-  const n = hepsi();
+  const { tur, ikisi, n } = gidecek(), mt = n.filter(p => p.metre), gp = n.filter(p => !p.metre);
+  $('gTur').hidden = !ikisi; for (const r of document.querySelectorAll('[name="gtur"]')) r.checked = r.value === tur;
+  const gecti = new Set(metre.noktalar().filter(p => p.kabul).map(p => p.id)), red = tur === 'gps' ? [] : proje().yeni.filter(t => !gecti.has(t.id)).map(t => t.ad);
+  $('gRed').hidden = !red.length; $('gRed').textContent = `Hatası 7 cm’nin altına inmediği için dosyaya girmeyenler: ${red.slice(0, 8).join(', ')}${red.length > 8 ? ` ve ${red.length - 8} nokta daha` : ''}.`;
   $('onizleAd').textContent = n.length ? dosya.dosyaAdi(proje().ad, 'ncn') : 'Gönderilecek nokta yok';
-  $('onizleYazi').textContent = n.length ? dosya.ncn(n) : 'Önce Ölç bölümünden nokta alın.';
+  $('onizleYazi').textContent = n.length ? dosya.ncn(n) : 'Önce GPS ya da Metre bölümünden nokta alın.';
   for (const b of document.querySelectorAll('[data-dosya]')) b.disabled = !n.length;
   $('daire').checked = depo.ayar.daire;
   const s = sistem(sis());
   $('gSistem').textContent = `NetCAD’de projeksiyonu ${s.ad} seçin. Dosyada sıra Y (sağa), X (yukarı), Z (kot).`;
-  const h = n.map(p => p.hata), en = h.length ? [Math.min(...h), Math.max(...h)] : null;
-  $('gHata').textContent = (en ? `Bu noktaların tahmini hatası ${en[0].toFixed(1) === en[1].toFixed(1) ? hataYaz(en[0]) : `${hataYaz(en[0])} ile ${hataYaz(en[1])} arasında`}. ` : '') + 'Ön çalışma içindir; uygulama projesi, metraj ve aplikasyonda kullanmayın.';
-  const kotsuz = n.filter(p => p.z == null).length; $('gKot').hidden = !kotsuz; $('gKot').textContent = `${kotsuz} noktada kot alınamadı; NCN dosyasında 0 yazar.`;
+  const ara = (d, yaz) => { const a = Math.min(...d.map(p => p.hata)), b = Math.max(...d.map(p => p.hata)); return yaz(a) === yaz(b) ? yaz(a) : `${yaz(a)} ile ${yaz(b)} arasında`; };
+  $('gHata').textContent = [mt.length ? `Metreyle ölçülen ${mt.length} noktanın hatası ${ara(mt, cm)}. Bilinen noktalara göredir, resmî ölçü yerine geçmez.` : '',
+    gp.length ? `GPS ile alınan ${gp.length} noktanın tahmini hatası ${ara(gp, hataYaz)}. Bunlar ön çalışma içindir; uygulama projesi, metraj ve aplikasyonda kullanmayın.` : ''].filter(Boolean).join(' ');
+  const kotsuz = n.filter(p => p.z == null).length; $('gKot').hidden = !kotsuz; $('gKot').textContent = `${kotsuz} noktanın kotu yok${mt.some(p => p.z == null && p.kotVar) ? ' ya da kot hatası 7 cm’nin üstünde' : ''}; NCN dosyasında 0 yazar.`;
 }
+for (const r of document.querySelectorAll('[name="gtur"]')) r.onchange = () => { gonderTur = r.value; gonderGoster(); };
 $('daire').onchange = () => { depo.ayar.daire = $('daire').checked; kaydet(); };
 
 const TUR = { ncn: 'application/octet-stream', dxf: 'application/octet-stream', csv: 'text/csv', kml: 'application/vnd.google-earth.kml+xml', json: 'application/json' };
 function dosyaYap(tur) {
-  const p = proje(), n = hepsi();
+  const p = proje(), { n } = gidecek();
   const icerik = tur === 'ncn' ? dosya.ncn(n) : tur === 'dxf' ? dosya.dxf(n, { hataDairesi: depo.ayar.daire }) : tur === 'csv' ? dosya.csv(n) : dosya.kml(n, p.ad);
   return new File([icerik], dosya.dosyaAdi(p.ad, tur), { type: TUR[tur] });
 }
@@ -309,11 +327,12 @@ async function gonder(f) {
 for (const b of document.querySelectorAll('[data-dosya]')) b.onclick = () => gonder(dosyaYap(b.dataset.dosya));
 
 /* ---------- Projeler ve ayarlar ---------- */
+function projeDegisti() { elle = false; gorunum = null; gonderTur = null; metreAni = -1e9; $('k-metre').scrollTop = 0; $('ad').value = sonrakiAd(); hepsiniGoster(); }
 function projeSayfasi() {
   const p = proje();
   $('projeler').replaceChildren(...depo.veri.projeler.map(q => {
-    const b = yap('button', { type: 'button' }, yap('b', { textContent: q.ad }), yap('small', { textContent: `${q.noktalar.length} nokta` }));
-    b.setAttribute('aria-pressed', q === p); b.onclick = () => { depo.veri.aktif = q.id; if (!q.sistem && okuma) q.sistem = onerilenSistem(okuma.boylam); kaydet(); $('ad').value = sonrakiAd(); projeSayfasi(); hepsiniGoster(); };
+    const b = yap('button', { type: 'button' }, yap('b', { textContent: q.ad }), yap('small', { textContent: `${noktaSayisi(q)} nokta` }));
+    b.setAttribute('aria-pressed', q === p); b.onclick = () => { depo.veri.aktif = q.id; if (!q.sistem && okuma) q.sistem = onerilenSistem(okuma.boylam); kaydet(); projeDegisti(); projeSayfasi(); };
     return yap('li', {}, b);
   }));
   $('pAd').value = p.ad;
@@ -328,16 +347,16 @@ $('projeAc').onclick = () => { if (!olcum) { projeSayfasi(); $('d-proje').showMo
 $('pYeni').onclick = () => {
   let i = depo.veri.projeler.length + 1; while (depo.veri.projeler.some(p => p.ad === `Proje ${i}`)) i++;
   const p = yeniProje(`Proje ${i}`, okuma ? onerilenSistem(okuma.boylam) : null); depo.veri.projeler.push(p); depo.veri.aktif = p.id; kaydet();
-  $('ad').value = sonrakiAd(); projeSayfasi(); hepsiniGoster(); $('pAd').focus(); $('pAd').select();
+  projeDegisti(); projeSayfasi(); $('pAd').focus(); $('pAd').select();
 };
 $('pAd').oninput = () => { const ad = $('pAd').value.trim(); if (ad) { proje().ad = ad; kaydet(); basliklar(); const b = $('projeler').querySelector('[aria-pressed="true"] b'); if (b) b.textContent = ad; } };
-$('pSistem').onchange = () => { proje().sistem = $('pSistem').value; kaydet(); hepsiniGoster(); };
+$('pSistem').onchange = () => { metre.dilimDegisti(sis(), $('pSistem').value); proje().sistem = $('pSistem').value; kaydet(); elle = false; hepsiniGoster(); };
 $('pSil').onclick = () => {
   const p = proje();
-  if (!$('pSil').classList.contains('emin')) { $('pSil').classList.add('emin'); $('pSil').textContent = `“${p.ad}”${p.noktalar.length ? ` ve içindeki ${p.noktalar.length} nokta` : ''} silinsin mi? Silmek için yeniden dokunun.`; return; }
+  if (!$('pSil').classList.contains('emin')) { $('pSil').classList.add('emin'); $('pSil').textContent = `“${p.ad}”${noktaSayisi(p) ? ` ve içindeki ${noktaSayisi(p)} nokta` : ''} silinsin mi? Silmek için yeniden dokunun.`; return; }
   const i = depo.veri.projeler.indexOf(p); depo.veri.projeler.splice(i, 1); if (!depo.veri.projeler.length) depo.veri.projeler.push(yeniProje('Proje 1', okuma ? onerilenSistem(okuma.boylam) : null));
-  depo.veri.aktif = depo.veri.projeler[0].id; kaydet(); $('d-proje').close(); $('ad').value = sonrakiAd(); hepsiniGoster();
-  tost(`${p.ad} silindi`, 'Geri al', () => { depo.veri.projeler.splice(i, 0, p); depo.veri.aktif = p.id; kaydet(); $('ad').value = sonrakiAd(); hepsiniGoster(); });
+  depo.veri.aktif = depo.veri.projeler[0].id; kaydet(); $('d-proje').close(); projeDegisti();
+  tost(`${p.ad} silindi`, 'Geri al', () => { depo.veri.projeler.splice(i, 0, p); depo.veri.aktif = p.id; kaydet(); projeDegisti(); });
 };
 $('kodForm').onsubmit = e => { e.preventDefault(); const k = $('kodYeni').value.trim(); if (k && !depo.ayar.kodlar.includes(k)) { depo.ayar.kodlar.push(k); kaydet(); olcKodlari(); } $('kodYeni').value = ''; projeSayfasi(); };
 $('ses').onchange = () => { depo.ayar.ses = $('ses').checked; kaydet(); };
@@ -350,7 +369,7 @@ $('yedekDosya').onchange = async () => {
   if (!Array.isArray(y?.projeler)) { tost('Bu dosya bir Nokta Al yedeği değil.'); return; }
   const r = depo.birlestir(y); kaydet(); $('ad').value = sonrakiAd(); hepsiniGoster(); tost(r.nokta || r.proje ? `${r.nokta} nokta geri yüklendi` : 'Yedekteki noktaların hepsi zaten var.');
 };
-for (const d of document.querySelectorAll('dialog')) { d.querySelector('[data-kapat]').onclick = () => d.close(); d.addEventListener('click', e => { if (e.target === d) { const r = d.getBoundingClientRect(); if (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right) d.close(); } }); }
+for (const d of document.querySelectorAll('dialog')) { d.querySelector('[data-kapat]').onclick = () => d.close(); if (!('kal' in d.dataset)) d.addEventListener('click', e => { if (e.target === d) { const r = d.getBoundingClientRect(); if (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right) d.close(); } }); }
 
 /* ---------- Kurulum ve internetsiz çalışma ---------- */
 const kurulu = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
@@ -370,6 +389,9 @@ if ('serviceWorker' in navigator) {
 }
 navigator.storage?.persist?.().catch(() => {});
 
+/* ---------- Metre bölümü ---------- */
+const metre = metreKur({ $, yap, depo, proje, sis, kaydet, tost, uzun, adVar, siradaki, kodDugmeleri, konumAc, projeDegisti, okuma: taze, degisim: () => degisim, yenile: hepsiniGoster, sec: id => { secili = id; ciz(); }, sigdir: () => { elle = false; } });
+
 /* ---------- Başlangıç ---------- */
 depo.yukle();
 for (const r of document.querySelectorAll('[name="sure"]')) { r.checked = +r.value === depo.ayar.sure; r.onchange = () => { depo.ayar.sure = +r.value; kaydet(); }; }
@@ -377,6 +399,7 @@ olcKodlari(); $('ad').value = sonrakiAd();
 new ResizeObserver(() => ciz()).observe($('pafta'));
 document.fonts?.ready.then(() => ciz());
 setInterval(() => { if (!olcum && !document.hidden) olcGoster(); }, 2000);
-hepsiniGoster();
+sekmeAc(proje().bilinen.length ? 'metre' : 'olc');
 if (IOS && !kurulu && !depo.ayar.kurmadan) $('kurulum').hidden = false;
 if (depo.ayar.konumAcik) { engel('bekle'); konum.basla(); } else engel('basla');
+if (!depo.ayar.yeniGoruldu) { depo.ayar.yeniGoruldu = true; kaydet(); if (sekme === 'olc' && $('kurulum').hidden) tost('Yeni: metreyle 7 cm’nin altında ölçüm.', 'Göster', () => sekmeAc('metre')); }

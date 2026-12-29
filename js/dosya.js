@@ -1,5 +1,6 @@
 // Dışa aktarma: NetCAD (NCN), DXF, Excel (CSV), Google Earth (KML).
-// Noktalar { ad, kod, y, x, z, hata, hHata, enlem, boylam, n, dagilim, sure, zaman, not } biçiminde gelir. z yoksa null.
+// Noktalar { ad, kod, y, x, z, hata, hHata, enlem, boylam, n, dagilim, sure, zaman, not, metre } biçiminde gelir. z yoksa null.
+// metre: doğruysa nokta metreyle ölçülmüştür (hata cm düzeyinde), değilse telefonun GPS'iyle.
 const TR = { ğ: 'g', Ğ: 'G', ş: 's', Ş: 'S', ı: 'i', İ: 'I', ö: 'o', Ö: 'O', ü: 'u', Ü: 'U', ç: 'c', Ç: 'C', â: 'a', Â: 'A', î: 'i', Î: 'I', û: 'u', Û: 'U' };
 
 // NetCAD ve CAD programları Türkçe harfleri sürüme göre bozabildiği için adlar düz harfe çevrilir, boşluk alt çizgi olur.
@@ -13,11 +14,11 @@ export function ncn(noktalar) {
   ].join(' ') + SON).join('');
 }
 
-export const tabaka = kod => { const k = duz(kod).toUpperCase(); return k ? 'NOKTA_' + k : 'NOKTA'; };
+export const tabaka = (kod, metre) => { const k = duz(kod).toUpperCase(), on = metre ? 'METRE' : 'NOKTA'; return k ? on + '_' + k : on; };
 
 export function dxf(noktalar, { hataDairesi = false, yazi = 1 } = {}) {
   const c = [], w = (k, v) => c.push(String(k), String(v)), s = v => v.toFixed(3);
-  const kodlar = [...new Set(noktalar.map(p => tabaka(p.kod)))].sort();
+  const kodlar = [...new Set(noktalar.map(p => tabaka(p.kod, p.metre)))].sort();
   const RENK = [5, 3, 1, 6, 4, 30, 200, 94, 8];
   const katman = [['0', 7], ...kodlar.map((k, i) => [k, RENK[i % RENK.length]]), ['NOKTA_ADI', 7], ['NOKTA_KOTU', 8]];
   if (hataDairesi) katman.push(['HATA_DAIRESI', 9]);
@@ -50,10 +51,10 @@ export function dxf(noktalar, { hataDairesi = false, yazi = 1 } = {}) {
   const metin = (k, y, x, z, boy, t) => { w(0, 'TEXT'); w(8, k); w(10, s(y)); w(20, s(x)); w(30, s(z)); w(40, s(boy)); w(1, t); };
   for (const p of noktalar) {
     const z = p.z ?? 0;
-    w(0, 'POINT'); w(8, tabaka(p.kod)); w(10, s(p.y)); w(20, s(p.x)); w(30, s(z));
+    w(0, 'POINT'); w(8, tabaka(p.kod, p.metre)); w(10, s(p.y)); w(20, s(p.x)); w(30, s(z));
     metin('NOKTA_ADI', p.y + 0.6 * yazi, p.x + 0.2 * yazi, z, yazi, duz(p.ad) || 'N');
     if (p.z != null) metin('NOKTA_KOTU', p.y + 0.6 * yazi, p.x - 1.1 * yazi, z, 0.8 * yazi, p.z.toFixed(2));
-    if (hataDairesi) { w(0, 'CIRCLE'); w(8, 'HATA_DAIRESI'); w(10, s(p.y)); w(20, s(p.x)); w(30, s(z)); w(40, s(p.hata)); }
+    if (hataDairesi) { w(0, 'CIRCLE'); w(8, 'HATA_DAIRESI'); w(10, s(p.y)); w(20, s(p.x)); w(30, s(z)); w(40, s(Math.max(p.hata, 0.001))); }
   }
   w(0, 'ENDSEC'); w(0, 'EOF');
   return c.join(SON) + SON;
@@ -67,8 +68,8 @@ export function csv(noktalar) {
   const v = (n, b) => n == null ? '' : n.toFixed(b).replace('.', ',');
   // Hücre içindeki ayraçlar tırnaklanır; =, +, -, @ ile başlayan yazı Excel'de formül sayılmasın diye başına ' konur.
   const y = t => { let s = String(t ?? ''); if (/^[=+\-@\t]/.test(s)) s = "'" + s; return /[;"\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-  const bas = ['Nokta', 'Kod', 'Y (sağa)', 'X (yukarı)', 'Z (kot)', 'Yatay hata (± m)', 'Kot hatası (± m)', 'Enlem', 'Boylam', 'Okuma', 'Dağılım (m)', 'Süre (sn)', 'Tarih', 'Saat', 'Not'];
-  const sat = noktalar.map(p => [y(p.ad), y(p.kod), v(p.y, 3), v(p.x, 3), v(p.z, 3), v(p.hata, 1), v(p.hHata, 1), v(p.enlem, 8), v(p.boylam, 8), p.n, v(p.dagilim, 2), p.sure, tarih(p.zaman), saat(p.zaman), y(p.not)].join(';'));
+  const bas = ['Nokta', 'Kod', 'Yöntem', 'Y (sağa)', 'X (yukarı)', 'Z (kot)', 'Yatay hata (± m)', 'Kot hatası (± m)', 'Enlem', 'Boylam', 'Okuma ya da mesafe sayısı', 'Dağılım (m)', 'Süre (sn)', 'Tarih', 'Saat', 'Not'];
+  const sat = noktalar.map(p => [y(p.ad), y(p.kod), p.metre ? 'Metre' : 'GPS', v(p.y, 3), v(p.x, 3), v(p.z, 3), v(p.hata, p.metre ? 3 : 1), v(p.z == null ? null : p.hHata, p.metre ? 3 : 1), v(p.enlem, 8), v(p.boylam, 8), p.n, p.metre ? '' : v(p.dagilim, 2), p.metre ? '' : p.sure, tarih(p.zaman), saat(p.zaman), y(p.not)].join(';'));
   return '\ufeff' + [bas.join(';'), ...sat].join(SON) + SON;
 }
 
@@ -76,7 +77,7 @@ export function kml(noktalar, baslik) {
   const h = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[c])).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '');
   const n = (v, b) => v == null ? '-' : v.toFixed(b).replace('.', ',');
   return `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${h(baslik)}</name>\n` +
-    noktalar.map(p => `<Placemark><name>${h(p.ad)}</name><description>${h([p.kod, `Y ${n(p.y, 2)}`, `X ${n(p.x, 2)}`, `Z ${n(p.z, 2)}`, `tahmini hata ±${n(p.hata, 1)} m`, p.not].filter(Boolean).join('\n'))}</description><Point><coordinates>${p.boylam.toFixed(8)},${p.enlem.toFixed(8)},0</coordinates></Point></Placemark>`).join('\n') +
+    noktalar.map(p => `<Placemark><name>${h(p.ad)}</name><description>${h([p.kod, `Y ${n(p.y, 2)}`, `X ${n(p.x, 2)}`, `Z ${n(p.z, 2)}`, p.metre ? `metreyle ölçüldü, hata ${n(p.hata * 100, 1)} cm` : `tahmini hata ±${n(p.hata, 1)} m`, p.not].filter(Boolean).join('\n'))}</description><Point><coordinates>${p.boylam.toFixed(8)},${p.enlem.toFixed(8)},0</coordinates></Point></Placemark>`).join('\n') +
     '\n</Document></kml>\n';
 }
 

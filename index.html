@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Nokta Al</title>
-<meta name="description" content="Telefonla arazi noktası alır, NetCAD için dosya verir.">
+<meta name="description" content="Telefonla arazi noktası alır, metreyle 7 cm altında ölçer, NetCAD için dosya verir.">
 <meta name="robots" content="noindex">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#14378f">
@@ -40,17 +40,22 @@
       <button type="button" class="beyaz" id="engelDugme"></button>
     </div>
 
+    <div class="giris" id="mGiris" hidden>
+      <h2>Metreyle 7 cm’nin altı</h2>
+      <p>Telefonun GPS’i 5 m kadar yanılır. Bunun yerine koordinatı bilinen noktalara metreyle ölçün, yeni noktanın koordinatını program hesaplasın.</p>
+    </div>
+
     <div class="onizle" id="onizle" hidden>
       <p id="onizleAd"></p>
       <pre id="onizleYazi" tabindex="0" aria-label="NetCAD dosyasının önizlemesi"></pre>
     </div>
 
-    <button type="button" class="sigdir" id="sigdir" hidden>Sığdır</button>
+    <div class="altsag"><button type="button" class="sigdir" id="mKonum" hidden>Konumu aç</button><button type="button" class="sigdir" id="sigdir" hidden>Sığdır</button></div>
   </div>
 
   <div class="jalon" id="jalon" role="progressbar" aria-label="Ölçüm süresi" aria-valuemin="0" aria-valuemax="100"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
 
-  <section class="kagit k-olc" id="k-olc" aria-label="Ölç">
+  <section class="kagit k-olc" id="k-olc" aria-label="GPS">
     <dl class="koord" id="koord">
       <div><dt><b>Y</b> sağa</dt><dd id="vY">—</dd></div>
       <div><dt><b>X</b> yukarı</dt><dd id="vX">—</dd></div>
@@ -87,12 +92,37 @@
     </div>
   </section>
 
+  <section class="kagit k-metre" id="k-metre" aria-label="Metre" hidden>
+    <div id="mBos">
+      <ol class="adim">
+        <li><b>Bilinen noktaları yükleyin.</b> NetCAD’de halihazırdan bina köşesi, rögar, direk gibi net noktaları NCN olarak alın.</li>
+        <li><b>Metreyle ölçün.</b> Arazide her yeni noktadan en az 4 bilinen noktaya.</li>
+        <li><b>Sonucu görün.</b> Program koordinatı ve hatasını hesaplar, 7 cm’yi aşan noktayı dosyaya koymaz.</li>
+      </ol>
+      <button type="button" class="koyu genis" id="mYukle">Bilinen noktaları yükle</button>
+      <div class="ikili"><button type="button" class="cerceve" id="mOrnek">Örnekle dene</button><button type="button" class="cerceve" data-nasil>Nasıl ölçülür?</button></div>
+    </div>
+    <div id="mDolu" hidden>
+      <button type="button" class="kirmizi" id="mYeni">Yeni nokta</button>
+      <ul class="haber" id="mHaber"></ul>
+      <div class="bos" id="mIlk"><p>Ölçeceğiniz noktanın üstünde durup “Yeni nokta”ya dokunun. Program hangi bilinen noktalara ölçeceğinizi söyler.</p></div>
+      <ul class="nliste" id="mListe"></ul>
+      <div class="ikili"><button type="button" class="cerceve" id="mBilinen">Bilinen noktalar</button><button type="button" class="cerceve" data-nasil>Nasıl ölçülür?</button></div>
+    </div>
+  </section>
+
   <section class="kagit k-liste" id="k-noktalar" aria-label="Noktalar" hidden>
     <div id="bos" class="bos"><p>Bu projede henüz nokta yok.</p><button type="button" class="koyu" id="ilkNokta">İlk noktayı al</button></div>
     <ul id="liste"></ul>
   </section>
 
   <section class="kagit k-gonder" id="k-gonder" aria-label="Gönder" hidden>
+    <div class="secenek uc" id="gTur" role="radiogroup" aria-label="Dosyaya girecek noktalar" hidden>
+      <label><input type="radio" name="gtur" value="metre"><span>Metre</span></label>
+      <label><input type="radio" name="gtur" value="gps"><span>GPS</span></label>
+      <label><input type="radio" name="gtur" value="hepsi"><span>Hepsi</span></label>
+    </div>
+    <p class="uyari" id="gRed" hidden></p>
     <ul class="dosyalar">
       <li><button type="button" data-dosya="ncn"><span><b>NetCAD nokta dosyası</b><small>NCN: ad, Y, X, Z sırasıyla nokta listesi</small></span><em>NCN</em></button></li>
       <li><button type="button" data-dosya="dxf"><span><b>NetCAD ve AutoCAD çizimi</b><small>DXF: nokta, ad ve kot yazısı; her kod ayrı tabakada</small></span><em>DXF</em></button></li>
@@ -108,7 +138,8 @@
   </section>
 
   <nav class="sekme" aria-label="Bölümler">
-    <button type="button" data-sekme="olc" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><path d="M12 2v6M12 16v6M2 12h6M16 12h6"/></svg>Ölç</button>
+    <button type="button" data-sekme="olc" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><path d="M12 2v6M12 16v6M2 12h6M16 12h6"/></svg>GPS</button>
+    <button type="button" data-sekme="metre"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21 21 3M3 21l1-5M3 21l5-1M21 3l-5 1M21 3l-1 5M9 12l2 2M12 9l2 2"/></svg>Metre</button>
     <button type="button" data-sekme="noktalar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18 10 7l5 7 5-9"/><circle class="d" cx="4" cy="18" r="2"/><circle class="d" cx="10" cy="7" r="2"/><circle class="d" cx="15" cy="14" r="2"/><circle class="d" cx="20" cy="5" r="2"/></svg>Noktalar</button>
     <button type="button" data-sekme="gonder"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7.5 7.5 12 3l4.5 4.5M5 12v8h14v-8"/></svg>Gönder</button>
   </nav>
@@ -148,6 +179,130 @@
   <div class="ikili"><button type="button" class="cerceve" id="yedekAl">Yedek al</button><button type="button" class="cerceve" id="yedekYukle">Yedeği geri yükle</button></div>
   <input type="file" id="yedekDosya" accept=".json,application/json" hidden>
   <p class="ipucu" id="pHakkinda"></p>
+</dialog>
+
+<dialog id="d-metre" class="sayfa" aria-labelledby="mBas">
+  <div class="tutamak"><h2 id="mBas">Nokta</h2><button type="button" class="kapat" data-kapat>Bitti</button></div>
+  <div class="durum" id="mDurum" role="status"><p class="sonuc" id="mSonuc"></p><p id="mSoz"></p></div>
+  <h3 id="mMesBas">Mesafeler</h3>
+  <ul class="nliste" id="mMesafeler"></ul>
+  <p class="ipucu" id="mOneriSoz"></p>
+  <ul class="nliste oneriler" id="mOneriler"></ul>
+  <button type="button" class="koyu genis" id="mBurada">Noktanın üstündeyim, yerini al</button>
+  <button type="button" class="cerceve genis" id="mYoksay" hidden>Telefonun yerini dikkate alma</button>
+  <button type="button" class="cerceve genis" id="mBaska">Listeden nokta seç</button>
+  <div id="mKotAlan">
+    <h3>Kot</h3>
+    <p id="mKotSoz"></p>
+    <ul class="nliste" id="mHortumlar"></ul>
+    <button type="button" class="cerceve genis" id="mHortum">Su hortumuyla kot ölç</button>
+  </div>
+  <h3>Bilgiler</h3>
+  <label class="alan"><span>Nokta adı</span><input id="mAd" type="text" maxlength="24" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="done"></label>
+  <p class="uyari" id="mUyari" hidden></p>
+  <label class="alan" id="mKaynakAlan"><span>Koordinatı nereden?</span><select id="mKaynak"><option value="harita">Haritadan (±7 cm)</option><option value="olculen">Harita birimi ölçtü (±3 cm)</option></select></label>
+  <div id="mYeniAlan">
+    <div class="kodlar" id="mKodlar" role="radiogroup" aria-label="Nokta kodu"></div>
+    <label class="alan"><span>Not</span><textarea id="mNot" rows="2" maxlength="300"></textarea></label>
+  </div>
+  <dl class="tablo" id="mTablo"></dl>
+  <button type="button" class="sil" id="mSil">Noktayı sil</button>
+</dialog>
+
+<dialog id="d-mesafe" class="sayfa" data-kal aria-labelledby="sBas">
+  <form id="mesafeForm" autocomplete="off">
+    <div class="tutamak"><h2 id="sBas">Mesafe</h2><button type="button" class="kapat" data-kapat>Vazgeç</button></div>
+    <p class="ipucu" id="sBeklenen"></p>
+    <div class="satir">
+      <label class="alan"><span>1. okuma (m)</span><input id="s1" type="text" inputmode="decimal" maxlength="8"></label>
+      <label class="alan"><span>2. okuma (m)</span><input id="s2" type="text" inputmode="decimal" maxlength="8"></label>
+    </div>
+    <p class="ipucu">İlk okumadan sonra metreyi bırakın, yeniden gerip bir daha okuyun.</p>
+    <p class="uyari" id="sUyari" role="alert" hidden></p>
+    <button type="submit" class="kirmizi" id="sKaydet">Kaydet</button>
+    <fieldset class="alan"><legend>Ölçü aleti</legend><div class="secenek iki">
+      <label><input type="radio" name="alet" value="serit" checked><span>Şerit metre</span></label>
+      <label><input type="radio" name="alet" value="lazer"><span>Lazermetre</span></label>
+    </div></fieldset>
+    <label class="anahtar"><span>Metre yatay değildi</span><input type="checkbox" id="sEgim"></label>
+    <label class="alan" id="sKotAlan" hidden><span>Metrenin iki ucu arasındaki yükseklik farkı (m)</span><input id="sKot" type="text" inputmode="decimal" maxlength="6"></label>
+    <button type="button" class="sil" id="sSil">Mesafeyi sil</button>
+  </form>
+</dialog>
+
+<dialog id="d-hortum" class="sayfa" data-kal aria-labelledby="hBas">
+  <form id="hortumForm" autocomplete="off">
+    <div class="tutamak"><h2 id="hBas">Su hortumu</h2><button type="button" class="kapat" data-kapat>Vazgeç</button></div>
+    <p class="ipucu">İki uçta, yerden hortumdaki suya kadar olan yüksekliği metre olarak yazın.</p>
+    <div class="okumalar">
+      <span></span><b id="hA"></b><b id="hB"></b>
+      <span>1. okuma</span><input id="ha1" type="text" inputmode="decimal" maxlength="6"><input id="hb1" type="text" inputmode="decimal" maxlength="6">
+      <span>2. okuma</span><input id="ha2" type="text" inputmode="decimal" maxlength="6"><input id="hb2" type="text" inputmode="decimal" maxlength="6">
+    </div>
+    <p class="ipucu">İkinci okumadan önce hortumu oynatın, suyun durulmasını bekleyin.</p>
+    <p class="uyari" id="hUyari" role="alert" hidden></p>
+    <button type="submit" class="kirmizi">Kaydet</button>
+    <button type="button" class="sil" id="hSil">Ölçüyü sil</button>
+  </form>
+</dialog>
+
+<dialog id="d-bilinen" class="sayfa" aria-labelledby="bBas">
+  <div class="tutamak"><h2 id="bBas">Bilinen noktalar</h2><button type="button" class="kapat" data-kapat>Bitti</button></div>
+  <button type="button" class="cerceve genis" id="bEkle">Nokta ekle</button>
+  <label class="alan" id="bAraAlan"><span>Ara</span><input id="bAra" type="text" autocorrect="off" spellcheck="false" enterkeyhint="search"></label>
+  <ul class="nliste" id="bListe"></ul>
+  <p class="ipucu" id="bFazla" hidden></p>
+  <button type="button" class="sil" id="bSil">Bilinen noktaların hepsini sil</button>
+</dialog>
+
+<dialog id="d-sec" class="sayfa" aria-labelledby="cBas">
+  <div class="tutamak"><h2 id="cBas">Nokta seç</h2><button type="button" class="kapat" data-kapat>Vazgeç</button></div>
+  <label class="alan" id="cAraAlan"><span>Ara</span><input id="cAra" type="text" autocorrect="off" spellcheck="false" enterkeyhint="search"></label>
+  <ul class="nliste" id="cListe"></ul>
+  <p class="ipucu" id="cYok" hidden>Seçilecek nokta yok.</p>
+</dialog>
+
+<dialog id="d-yukle" class="sayfa" data-kal aria-labelledby="yBas">
+  <div class="tutamak"><h2 id="yBas">Bilinen nokta ekle</h2><button type="button" class="kapat" data-kapat>Vazgeç</button></div>
+  <p class="ipucu">NetCAD’den aldığınız NCN ya da TXT dosyasını seçin veya listeyi yapıştırın.</p>
+  <button type="button" class="cerceve genis" id="yDosyaAc">Dosya seç</button><input type="file" id="yDosya" hidden>
+  <label class="alan"><span>Her satırda ad, Y, X, Z</span><textarea id="yYazi" class="dizge" rows="5" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="BINA1 582104.12 4160233.45 568.12"></textarea></label>
+  <p id="ySonuc" role="status" hidden></p>
+  <fieldset class="alan"><legend>Koordinatlar nereden?</legend><div class="secenek iki">
+    <label><input type="radio" name="kaynak" value="harita" checked><span>Haritadan</span></label>
+    <label><input type="radio" name="kaynak" value="olculen"><span>Harita birimi ölçtü</span></label>
+  </div></fieldset>
+  <p class="ipucu" id="yKaynakSoz"></p>
+  <button type="button" class="koyu genis" id="yEkle" disabled>Ekle</button>
+</dialog>
+
+<dialog id="d-nasil" class="sayfa yazi" aria-labelledby="aBas">
+  <div class="tutamak"><h2 id="aBas">Nasıl ölçülür?</h2><button type="button" class="kapat" data-kapat>Bitti</button></div>
+  <h3>Bilinen noktalar</h3>
+  <ul>
+    <li>Haritada ve arazide aynı yeri gösteren net noktalar seçin: bina köşesi, rögar kapağının ortası, direk.</li>
+    <li>Haritadan alıyorsanız en az 8 tane olsun ve alanın her yanına dağılsın. Hepsini aynı binadan seçmeyin.</li>
+    <li>Harita birimi bu noktaları ölçerse 4 tanesi yeter, hata da belirgin düşer.</li>
+  </ul>
+  <h3>Metre</h3>
+  <ul>
+    <li>Metreyi yatay ve gergin tutun. Yerdeki noktaya şakülle inin.</li>
+    <li>Her mesafeyi iki kez okuyun. Uzunluğun 10 ile 30 m arasında olması iyidir.</li>
+    <li>Direk ve ağaçta haritadaki nokta gövdenin ortasıdır. Metreyi gövdenin yanından, ortasının hizasından tutun.</li>
+    <li>Eğimde metreyi yatay tutamıyorsanız “Metre yatay değildi”yi açıp iki ucun yükseklik farkını yazın.</li>
+  </ul>
+  <h3>Kot için su hortumu</h3>
+  <ul>
+    <li>Şeffaf hortumu suyla doldurun, içinde hava kabarcığı kalmasın.</li>
+    <li>Bir ucu kotu bilinen noktada, öbür ucu yeni noktada dik tutun. Su durulunca iki uçta yerden suya kadar ölçün.</li>
+    <li>Haritadan alınan kotlarda en az 5, harita biriminin ölçtüğü kotlarda 2 bilinen noktayı hortumla bağlayın. Bunu bir kez yapmanız yeter; sonraki noktaları yakındaki herhangi bir noktaya bağlayın.</li>
+  </ul>
+  <h3>Hata ne demek?</h3>
+  <ul>
+    <li>20 noktanın 19’unda gerçek hata, ekrandaki değerin altında kalır.</li>
+    <li>Hata, kullandığınız bilinen noktalara göredir. Hepsi aynı yöne kaymışsa program bunu göremez.</li>
+    <li>Sonuç, harita mühendisinin yaptığı resmî ölçünün yerine geçmez.</li>
+  </ul>
 </dialog>
 
 <section class="kurulum" id="kurulum" hidden aria-labelledby="kBas">

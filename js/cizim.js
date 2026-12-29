@@ -1,5 +1,5 @@
 // Mavi paftanın çizimleri: ölçüm hedefi ve kroki. Her şey ölçekli çizilir.
-const BEYAZ = a => `rgba(255,255,255,${a})`;
+const BEYAZ = a => `rgba(255,255,255,${a})`, SARI = '#ffcf33';
 const YAZI = (px, kalin = 600) => `${kalin} ${px}px -apple-system, BlinkMacSystemFont, "SF Pro Text", Roboto, "Helvetica Neue", Arial, sans-serif`;
 const GUZEL = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000];
 export const mesafe = m => m >= 1000 ? `${m / 1000} km` : `${m} m`;
@@ -58,7 +58,8 @@ export function krokiSigdir(w, h, ust, alt, noktalar) {
   return { s, y: (y0 + y1) / 2, x: (x0 + x1) / 2, ox: w / 2, oy: ust + H / 2 };
 }
 
-// g: görünüm {s,y,x,ox,oy}; d: { ust, noktalar, ben:{y,x}|null, secili:id }
+// g: görünüm {s,y,x,ox,oy}; d: { ust, noktalar, cizgiler, ben:{y,x,hata}|null, secili:id }
+// Nokta türü: 'bilinen' üçgen, 'metre' halka ya da dolu daire, türsüz olan GPS noktasıdır. dolu: hesaba giren ya da kabul edilen
 export function krokiCiz(c, g, d) {
   const { x, w, h } = tuval(c);
   if (!g) return [];
@@ -71,11 +72,15 @@ export function krokiCiz(c, g, d) {
   for (let v = Math.ceil((g.y - g.ox / g.s) / iz) * iz; X(v) <= w; v += iz) cizgi(x, X(v), d.ust, X(v), h);
   for (let v = Math.ceil((g.x - (h - g.oy) / g.s) / iz) * iz; Y(v) >= d.ust; v += iz) cizgi(x, 0, Y(v), w, Y(v));
 
+  // Metreyle ölçülen mesafeler
+  for (const k of d.cizgiler ?? []) { x.setLineDash(k.supheli ? [7, 5] : []); x.lineWidth = k.supheli ? 2.5 : 1.5; x.strokeStyle = k.supheli ? SARI : BEYAZ(k.soluk ? .35 : .7); cizgi(x, X(k.p.y), Y(k.p.x), X(k.q.y), Y(k.q.x)); }
+  x.setLineDash([]);
+
   // Hata daireleri
   x.lineWidth = 1; x.strokeStyle = BEYAZ(.4); x.fillStyle = BEYAZ(.05);
-  for (const p of d.noktalar) { daire(x, X(p.y), Y(p.x), Math.max(p.hata * g.s, 1)); x.fill(); x.stroke(); }
+  for (const p of d.noktalar) if (p.hata > 0 && !(p.tur && p.hata * g.s < 5)) { daire(x, X(p.y), Y(p.x), Math.max(p.hata * g.s, 1)); x.fill(); x.stroke(); }
 
-  if (d.ben) { x.lineWidth = 2; x.strokeStyle = '#fff'; const a = X(d.ben.y), b = Y(d.ben.x); cizgi(x, a - 7, b, a + 7, b); cizgi(x, a, b - 7, a, b + 7); }
+  if (d.ben) { const a = X(d.ben.y), b = Y(d.ben.x); if (d.ben.hata) { x.lineWidth = 1; x.strokeStyle = BEYAZ(.5); x.setLineDash([3, 4]); daire(x, a, b, d.ben.hata * g.s); x.stroke(); x.setLineDash([]); } x.lineWidth = 2; x.strokeStyle = '#fff'; cizgi(x, a - 7, b, a + 7, b); cizgi(x, a, b - 7, a, b + 7); }
 
   // Noktalar ve çakışmayan adlar
   const dolu = [], yer = [];
@@ -84,11 +89,13 @@ export function krokiCiz(c, g, d) {
     const a = X(p.y), b = Y(p.x), sec = p.id === d.secili;
     if (a < -20 || a > w + 20 || b < d.ust - 20 || b > h + 20) continue;
     yer.push({ id: p.id, a, b });
-    daire(x, a, b, sec ? 7 : 4); x.fillStyle = '#fff'; x.fill();
-    if (sec) { x.lineWidth = 3; x.strokeStyle = '#d9251c'; x.stroke(); }
+    const r = (sec ? 7 : 4) + (p.tur ? 1.5 : 0), renk = p.uyari ? SARI : '#fff';
+    if (p.tur === 'bilinen') { x.beginPath(); x.moveTo(a, b - r * 1.25); x.lineTo(a + r * 1.1, b + r * .7); x.lineTo(a - r * 1.1, b + r * .7); x.closePath(); } else daire(x, a, b, r);
+    x.fillStyle = p.tur && !p.dolu ? d.zemin : renk; x.fill();
+    if (sec) { x.lineWidth = 3; x.strokeStyle = '#d9251c'; x.stroke(); } else if (p.tur && !p.dolu) { x.lineWidth = 1.8; x.strokeStyle = renk; x.stroke(); }
     const tw = x.measureText(p.ad).width, k = [a + 9, b - 9, a + 9 + tw, b + 9];
     if (!sec && (k[2] > w - 4 || dolu.some(q => k[0] < q[2] && k[2] > q[0] && k[1] < q[3] && k[3] > q[1]))) continue;
-    dolu.push(k); x.fillText(p.ad, a + 9, b + .5);
+    dolu.push(k); x.fillStyle = renk; x.fillText(p.ad, a + 9, b + .5);
   }
 
   x.restore();
