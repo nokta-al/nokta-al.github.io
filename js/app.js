@@ -6,7 +6,7 @@ import { Konum, IOS, ANDROID, YUKSEKLIK_TURU } from './konum.js';
 import { hedefCiz, hedefOlcek, krokiCiz, krokiSigdir } from './cizim.js';
 import { metreKur, cm } from './metre.js';
 
-export const SURUM = '2.0';
+export const SURUM = '3.0';
 const EN_AZ = 3;                       // bir nokta için gereken en az okuma
 const $ = id => document.getElementById(id);
 const app = $('app'), cizim = $('cizim');
@@ -29,8 +29,9 @@ const hataYaz = h => h >= 1000 ? `±${kisa(h / 1000, h >= 10000 ? 0 : 1)} km` : 
 const proje = () => depo.proje;
 const sis = () => proje().sistem || 'tm36';
 const hesapla = (n, s = sis()) => ({ ...n, ...projeksiyon(n.enlem, n.boylam, s), z: kot(n.h, n.hTur, n.enlem, n.boylam) });
-// GPS ile alınanlar ve metreyle ölçülenler, alınış sırasıyla
-const hepsi = () => [...proje().noktalar.map(n => hesapla(n)), ...metre.noktalar()].sort((a, b) => a.zaman - b.zaman);
+const sirayla = l => l.sort((a, b) => a.zaman - b.zaman);
+// Bütün noktalar: metreyle çözülenler düzeltilmiş yeriyle, öbürleri GPS yeriyle
+const hepsi = () => { const m = metre.noktalar(), var_ = new Set(m.map(p => p.id)); return sirayla([...proje().noktalar.filter(n => !var_.has(n.id)).map(n => hesapla(n)), ...m]); };
 function kaydet() { degisim++; if (!depo.kaydet()) tost('Telefonda yer kalmadı. Noktaları Gönder bölümünden dışarı alın.'); }
 
 const adliler = () => [...proje().noktalar, ...proje().yeni, ...proje().bilinen];
@@ -172,7 +173,7 @@ function olcKaydet() {
   proje().noktalar.push(n); kaydet(); bip();
   const disi = dilimDisi(n.boylam, sis());
   olcBirak(); $('ad').value = sonrakiAd(); sekmeSayisi();
-  tost(disi ? `${n.ad} kaydedildi, ama ${sistem(sis()).kisa} diliminin dışında. Proje ayarına bakın.` : n.daginik ? `${n.ad} kaydedildi, okumalar dağınık (${kisa(n.dagilim)} m). Yeniden almanız iyi olur.` : `${n.ad} kaydedildi, ${hataYaz(n.hata)}`,
+  tost(disi ? `${n.ad} kaydedildi, ama ${sistem(sis()).kisa} diliminin dışında. Proje ayarına bakın.` : n.daginik ? `${n.ad} kaydedildi, okumalar dağınık (${kisa(n.dagilim)} m). Yeniden almanız iyi olur.` : `${n.ad} kaydedildi, ${hataYaz(n.hata)}${proje().noktalar.length === 5 && !proje().mesafe.length ? '. Şimdi Metre bölümünde aralarını ölçün.' : ''}`,
     'Geri al', () => { const d = proje().noktalar, i = d.findIndex(q => q.id === n.id); if (i >= 0) d.splice(i, 1); kaydet(); $('ad').value = n.ad; sekmeSayisi(); hepsiniGoster(); });
 }
 $('vazgec').onclick = () => { if (olcum) olcBirak(); };
@@ -212,7 +213,7 @@ function sekmeAc(s) {
   hepsiniGoster();
 }
 for (const b of document.querySelectorAll('.sekme button')) b.onclick = () => sekmeAc(b.dataset.sekme);
-$('ilkNokta').onclick = () => sekmeAc(proje().bilinen.length ? 'metre' : 'olc');
+$('ilkNokta').onclick = () => sekmeAc('olc');
 
 function basliklar() { $('projeAd').textContent = proje().ad; $('dilim').textContent = proje().sistem ? sistem(sis()).kisa : ''; $('projeAc').setAttribute('aria-label', `Proje: ${proje().ad}. Projeler ve ayarlar`); }
 function sekmeSayisi() { const n = hepsi().length; document.querySelector('.sekme [data-sekme="noktalar"]').lastChild.textContent = n ? `Noktalar (${n})` : 'Noktalar'; }
@@ -232,10 +233,12 @@ function liste() {
       yap('span', { className: 'a' }, yap('b', { textContent: p.ad }), p.kod ? yap('small', { textContent: p.kod }) : ''),
       p.metre ? yap('span', { className: 'h ' + metre.kisaDurum(p.id)[1], textContent: metre.kisaDurum(p.id)[0] }) : yap('span', { className: 'h' + (p.daginik || p.hata > 10 ? ' zayif' : ''), textContent: hataYaz(p.hata) }),
       yap('span', { className: 'k' }, yap('span', { textContent: uzun(p.y) }), yap('span', { textContent: uzun(p.x) }), yap('span', { textContent: uzun(p.z) })));
-    b.onclick = () => p.metre ? metre.ac(p.id) : noktaAc(p.id); return yap('li', {}, b);
+    b.onclick = () => sayfaAc(p.id); return yap('li', {}, b);
   }));
 }
 
+// Ölçüsü olan nokta Metre sayfasıyla, yalnızca GPS'le alınmış nokta kendi sayfasıyla açılır
+const sayfaAc = id => sekme === 'metre' || metre.olcuSayisi(id) || !proje().noktalar.some(n => n.id === id) ? metre.ac(id) : noktaAc(id);
 let acikNokta = null;
 function noktaAc(id) {
   const n = proje().noktalar.find(q => q.id === id); if (!n) return;
@@ -256,9 +259,8 @@ $('nAd').oninput = () => {
 $('nNot').oninput = () => { acikNokta.not = $('nNot').value; kaydet(); };
 $('nKopya').onclick = async () => { const p = hesapla(acikNokta); try { await navigator.clipboard.writeText([p.y, p.x, p.z ?? 0].map(v => v.toFixed(3)).join(' ')); $('nKopya').textContent = 'Kopyalandı'; } catch { $('nKopya').textContent = 'Kopyalanamadı'; } };
 $('nSil').onclick = () => {
-  const d = proje().noktalar, i = d.indexOf(acikNokta), n = acikNokta; if (i < 0) return;
-  d.splice(i, 1); kaydet(); $('d-nokta').close();
-  tost(`${n.ad} silindi`, 'Geri al', () => { d.splice(i, 0, n); kaydet(); hepsiniGoster(); });
+  const n = acikNokta; if (!n) return;
+  const s = metre.sil(n.id); $('d-nokta').close(); tost(`${n.ad} silindi`, 'Geri al', s.geri);
 };
 $('d-nokta').addEventListener('close', () => { secili = null; acikNokta = null; $('ad').value = sonrakiAd(); hepsiniGoster(); });
 
@@ -275,7 +277,7 @@ cizim.addEventListener('pointermove', e => {
 });
 const birak = e => {
   parmak.delete(e.pointerId);
-  if (e.type === 'pointerup' && bas && krokiMi()) { const y = yerler.map(p => ({ id: p.id, u: Math.hypot(p.a - bas.a, p.b - bas.b) })).sort((p, q) => p.u - q.u)[0]; if (y && y.u < 26) proje().noktalar.some(n => n.id === y.id) ? noktaAc(y.id) : metre.ac(y.id); }
+  if (e.type === 'pointerup' && bas && krokiMi()) { const y = yerler.map(p => ({ id: p.id, u: Math.hypot(p.a - bas.a, p.b - bas.b) })).sort((p, q) => p.u - q.u)[0]; if (y && y.u < 26) sayfaAc(y.id); }
   bas = null;
 };
 cizim.addEventListener('pointerup', birak); cizim.addEventListener('pointercancel', birak);
@@ -285,14 +287,15 @@ $('sigdir').onclick = () => { elle = false; ciz(); };
 /* ---------- Gönder ---------- */
 // Metreyle ölçülenlerden yalnızca hatası 7 cm'nin altında olanlar dosyaya girer
 function gidecek() {
-  const m = metre.noktalar().filter(p => p.kabul), g = proje().noktalar.length, tur = gonderTur ?? (m.length || !g ? 'metre' : 'gps');
-  return { tur, ikisi: g > 0 && proje().yeni.length > 0, n: hepsi().filter(p => p.metre ? p.kabul && tur !== 'gps' : tur !== 'metre') };
+  const m = metre.noktalar().filter(p => p.kabul), g = proje().noktalar.map(n => hesapla(n)), tur = gonderTur ?? (m.length || !g.length ? 'metre' : 'gps'), k = new Set(m.map(p => p.id));
+  return { tur, ikisi: m.length > 0 && g.length > 0, n: sirayla(tur === 'metre' ? m : tur === 'gps' ? g : [...m, ...g.filter(p => !k.has(p.id))]) };
 }
 function gonderGoster() {
   const { tur, ikisi, n } = gidecek(), mt = n.filter(p => p.metre), gp = n.filter(p => !p.metre);
   $('gTur').hidden = !ikisi; for (const r of document.querySelectorAll('[name="gtur"]')) r.checked = r.value === tur;
-  const gecti = new Set(metre.noktalar().filter(p => p.kabul).map(p => p.id)), red = tur === 'gps' ? [] : proje().yeni.filter(t => !gecti.has(t.id)).map(t => t.ad);
-  $('gRed').hidden = !red.length; $('gRed').textContent = `Hatası 7 cm’nin altına inmediği için dosyaya girmeyenler: ${red.slice(0, 8).join(', ')}${red.length > 8 ? ` ve ${red.length - 8} nokta daha` : ''}.`;
+  const gecti = new Set(metre.noktalar().filter(p => p.kabul).map(p => p.id)), serbest = metre.serbest;
+  const red = tur === 'gps' ? [] : [...proje().yeni, ...proje().noktalar.filter(t => serbest ? tur === 'metre' : metre.olcuSayisi(t.id) && tur === 'metre')].filter(t => !gecti.has(t.id)).map(t => t.ad);
+  $('gRed').hidden = !red.length; $('gRed').textContent = `Ölçüsü tamamlanmadığı ya da hatası 7 cm’nin altına inmediği için dosyaya girmeyenler: ${red.slice(0, 8).join(', ')}${red.length > 8 ? ` ve ${red.length - 8} nokta daha` : ''}.`;
   $('onizleAd').textContent = n.length ? dosya.dosyaAdi(proje().ad, 'ncn') : 'Gönderilecek nokta yok';
   $('onizleYazi').textContent = n.length ? dosya.ncn(n) : 'Önce GPS ya da Metre bölümünden nokta alın.';
   for (const b of document.querySelectorAll('[data-dosya]')) b.disabled = !n.length;
@@ -300,8 +303,11 @@ function gonderGoster() {
   const s = sistem(sis());
   $('gSistem').textContent = `NetCAD’de projeksiyonu ${s.ad} seçin. Dosyada sıra Y (sağa), X (yukarı), Z (kot).`;
   const ara = (d, yaz) => { const a = Math.min(...d.map(p => p.hata)), b = Math.max(...d.map(p => p.hata)); return yaz(a) === yaz(b) ? yaz(a) : `${yaz(a)} ile ${yaz(b)} arasında`; };
-  $('gHata').textContent = [mt.length ? `Metreyle ölçülen ${mt.length} noktanın hatası ${ara(mt, cm)}. Bilinen noktalara göredir, resmî ölçü yerine geçmez.` : '',
+  const sm = mt.filter(p => p.serbest), km = sm.filter(p => p.z != null);
+  $('gHata').textContent = [!mt.length ? '' : !sm.length ? `Metreyle ölçülen ${mt.length} noktanın hatası ${ara(mt, cm)}. Bilinen noktalara göredir, resmî ölçü yerine geçmez.`
+    : `Metreyle ölçülen ${sm.length} noktanın birbirine göre hatası ${ara(sm, cm)}. ${km.length ? `Kotların birbirine göre hatası en çok ${cm(Math.max(...km.map(p => p.hHata)))}. ` : ''}${sm[0].yerHata < 1 ? 'Çizim bilinen noktalara oturdu.' : `Çizimin bütünü haritada birkaç metre kaymış olabilir (telefonun tahmini ${hataYaz(sm[0].yerHata)}).`} Parsel sınırı ve resmî işlerde kullanmayın.`,
     gp.length ? `GPS ile alınan ${gp.length} noktanın tahmini hatası ${ara(gp, hataYaz)}. Bunlar ön çalışma içindir; uygulama projesi, metraj ve aplikasyonda kullanmayın.` : ''].filter(Boolean).join(' ');
+  $('gYer').hidden = !sm.length;
   const kotsuz = n.filter(p => p.z == null).length; $('gKot').hidden = !kotsuz; $('gKot').textContent = `${kotsuz} noktanın kotu yok${mt.some(p => p.z == null && p.kotVar) ? ' ya da kot hatası 7 cm’nin üstünde' : ''}; NCN dosyasında 0 yazar.`;
 }
 for (const r of document.querySelectorAll('[name="gtur"]')) r.onchange = () => { gonderTur = r.value; gonderGoster(); };
@@ -309,7 +315,7 @@ $('daire').onchange = () => { depo.ayar.daire = $('daire').checked; kaydet(); };
 
 const TUR = { ncn: 'application/octet-stream', dxf: 'application/octet-stream', csv: 'text/csv', kml: 'application/vnd.google-earth.kml+xml', json: 'application/json' };
 function dosyaYap(tur) {
-  const p = proje(), { n } = gidecek();
+  const p = proje(), { n, tur: secim } = gidecek(); if (secim !== 'gps') metre.sabitle();
   const icerik = tur === 'ncn' ? dosya.ncn(n) : tur === 'dxf' ? dosya.dxf(n, { hataDairesi: depo.ayar.daire }) : tur === 'csv' ? dosya.csv(n) : dosya.kml(n, p.ad);
   return new File([icerik], dosya.dosyaAdi(p.ad, tur), { type: TUR[tur] });
 }
@@ -390,7 +396,7 @@ if ('serviceWorker' in navigator) {
 navigator.storage?.persist?.().catch(() => {});
 
 /* ---------- Metre bölümü ---------- */
-const metre = metreKur({ $, yap, depo, proje, sis, kaydet, tost, uzun, adVar, siradaki, kodDugmeleri, konumAc, projeDegisti, okuma: taze, degisim: () => degisim, yenile: hepsiniGoster, sec: id => { secili = id; ciz(); }, sigdir: () => { elle = false; } });
+const metre = metreKur({ $, yap, depo, proje, sis, kaydet, tost, uzun, adVar, siradaki, kodDugmeleri, konumAc, projeDegisti, sekmeAc, okuma: taze, degisim: () => degisim, yenile: hepsiniGoster, sec: id => { secili = id; ciz(); }, sigdir: () => { elle = false; } });
 
 /* ---------- Başlangıç ---------- */
 depo.yukle();
@@ -399,7 +405,7 @@ olcKodlari(); $('ad').value = sonrakiAd();
 new ResizeObserver(() => ciz()).observe($('pafta'));
 document.fonts?.ready.then(() => ciz());
 setInterval(() => { if (!olcum && !document.hidden) olcGoster(); }, 2000);
-sekmeAc(proje().bilinen.length ? 'metre' : 'olc');
+sekmeAc(proje().bilinen.length || proje().mesafe.length ? 'metre' : 'olc');
 if (IOS && !kurulu && !depo.ayar.kurmadan) $('kurulum').hidden = false;
 if (depo.ayar.konumAcik) { engel('bekle'); konum.basla(); } else engel('basla');
-if (!depo.ayar.yeniGoruldu) { depo.ayar.yeniGoruldu = true; kaydet(); if (sekme === 'olc' && $('kurulum').hidden) tost('Yeni: metreyle 7 cm’nin altında ölçüm.', 'Göster', () => sekmeAc('metre')); }
+if (!depo.ayar.yeni3) { depo.ayar.yeni3 = true; kaydet(); if (sekme === 'olc' && $('kurulum').hidden) tost('Yeni: kimseden koordinat almadan metreyle düzeltme.', 'Göster', () => sekmeAc('metre')); }

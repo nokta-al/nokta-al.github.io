@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Nokta Al</title>
-<meta name="description" content="Telefonla arazi noktası alır, metreyle 7 cm altında ölçer, NetCAD için dosya verir.">
+<meta name="description" content="Telefonla arazi noktası alır, metreyle düzeltir, NetCAD için ITRF96 koordinat ve kot dosyası verir.">
 <meta name="robots" content="noindex">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#14378f">
@@ -41,8 +41,8 @@
     </div>
 
     <div class="giris" id="mGiris" hidden>
-      <h2>Metreyle 7 cm’nin altı</h2>
-      <p>Telefonun GPS’i 5 m kadar yanılır. Bunun yerine koordinatı bilinen noktalara metreyle ölçün, yeni noktanın koordinatını program hesaplasın.</p>
+      <h2>Yeri GPS verir, ölçüyü metre</h2>
+      <p>Telefonun GPS’i her noktayı birkaç metre yanlış gösterir. Aralarını metreyle ölçünce noktaların birbirine göre hatası 7 cm’nin altına iner. Kimseden koordinat almanız gerekmez.</p>
     </div>
 
     <div class="onizle" id="onizle" hidden>
@@ -95,19 +95,25 @@
   <section class="kagit k-metre" id="k-metre" aria-label="Metre" hidden>
     <div id="mBos">
       <ol class="adim">
-        <li><b>Bilinen noktaları yükleyin.</b> NetCAD’de halihazırdan bina köşesi, rögar, direk gibi net noktaları NCN olarak alın.</li>
-        <li><b>Metreyle ölçün.</b> Arazide her yeni noktadan en az 4 bilinen noktaya.</li>
-        <li><b>Sonucu görün.</b> Program koordinatı ve hatasını hesaplar, 7 cm’yi aşan noktayı dosyaya koymaz.</li>
+        <li><b>En az 5 nokta alın.</b> Her noktanın üstünde durun, telefon yerini alsın.</li>
+        <li><b>Aralarını metreyle ölçün.</b> Hangi ikisinin arasını ölçeceğinizi program söyler.</li>
+        <li><b>NetCAD’e gönderin.</b> Y, X ve kot, ITRF96 3 derecelik dilimde gider.</li>
       </ol>
-      <button type="button" class="koyu genis" id="mYukle">Bilinen noktaları yükle</button>
+      <button type="button" class="kirmizi" id="mBasla">İlk noktayı al</button>
       <div class="ikili"><button type="button" class="cerceve" id="mOrnek">Örnekle dene</button><button type="button" class="cerceve" data-nasil>Nasıl ölçülür?</button></div>
+      <button type="button" class="baglanti" id="mYukle">Koordinatı bilinen noktam var</button>
     </div>
     <div id="mDolu" hidden>
-      <button type="button" class="kirmizi" id="mYeni">Yeni nokta</button>
       <ul class="haber" id="mHaber"></ul>
+      <div class="durum" id="mGenel" role="status"><p class="sonuc" id="mGenelBas"></p><p id="mGenelSoz"></p></div>
+      <button type="button" class="kirmizi" id="mYeni">Yeni nokta</button>
+      <div id="mSiraAlan"><h3 id="mSiraBas">Sonraki mesafeler</h3><p class="ipucu" id="mSiraSoz" hidden>İsterseniz bu arayı da ölçüp karşılaştırın. Tutuyorsa noktalar doğrudur.</p><ul class="nliste oneriler" id="mSira"></ul></div>
+      <div id="mKotGenel"><h3>Kot</h3><p class="ipucu" id="mKotGenelSoz"></p><ul class="nliste oneriler" id="mKotSira"></ul></div>
+      <h3 id="mListeBas">Noktalar</h3>
       <div class="bos" id="mIlk"><p>Ölçeceğiniz noktanın üstünde durup “Yeni nokta”ya dokunun. Program hangi bilinen noktalara ölçeceğinizi söyler.</p></div>
       <ul class="nliste" id="mListe"></ul>
-      <div class="ikili"><button type="button" class="cerceve" id="mBilinen">Bilinen noktalar</button><button type="button" class="cerceve" data-nasil>Nasıl ölçülür?</button></div>
+      <div class="ikili"><button type="button" class="cerceve" data-nasil>Nasıl ölçülür?</button><button type="button" class="cerceve" id="mBilinen">Bilinen noktalar</button></div>
+      <p class="ipucu" id="mCerceve" hidden>Çizimin haritadaki yeri, NetCAD’e ilk gönderdiğiniz andaki gibi sabit. <button type="button" class="baglanti" id="mYerCoz">Yeniden hesapla</button></p>
     </div>
   </section>
 
@@ -134,6 +140,7 @@
       <p id="gSistem"></p>
       <p id="gHata"></p>
       <p id="gKot" hidden></p>
+      <p id="gYer" hidden>Çizimin yeri ilk gönderişte sabitlenir. Sonra eklediğiniz noktalar NetCAD’de aynı yere oturur.</p>
     </div>
   </section>
 
@@ -278,30 +285,37 @@
 
 <dialog id="d-nasil" class="sayfa yazi" aria-labelledby="aBas">
   <div class="tutamak"><h2 id="aBas">Nasıl ölçülür?</h2><button type="button" class="kapat" data-kapat>Bitti</button></div>
-  <h3>Bilinen noktalar</h3>
+  <h3>Noktalar</h3>
   <ul>
-    <li>Haritada ve arazide aynı yeri gösteren net noktalar seçin: bina köşesi, rögar kapağının ortası, direk.</li>
-    <li>Haritadan alıyorsanız en az 8 tane olsun ve alanın her yanına dağılsın. Hepsini aynı binadan seçmeyin.</li>
-    <li>Harita birimi bu noktaları ölçerse 4 tanesi yeter, hata da belirgin düşer.</li>
+    <li>En az 5 nokta alın. Yerini boya, çivi ya da taşla işaretleyin; metreyi hep aynı yere tutacaksınız.</li>
+    <li>Noktalar alanın her yanına dağılsın, araları 5 ile 30 m olsun.</li>
+    <li>Dar refüjde noktaların hepsi şeridin içinde kalırsa hata büyür. Yolun karşısından da 2–3 nokta alın, trafiğe dikkat edin.</li>
   </ul>
   <h3>Metre</h3>
   <ul>
     <li>Metreyi yatay ve gergin tutun. Yerdeki noktaya şakülle inin.</li>
-    <li>Her mesafeyi iki kez okuyun. Uzunluğun 10 ile 30 m arasında olması iyidir.</li>
-    <li>Direk ve ağaçta haritadaki nokta gövdenin ortasıdır. Metreyi gövdenin yanından, ortasının hizasından tutun.</li>
+    <li>Metrenin sıfırına bakın. Bazı metrelerde sıfır, halkanın ucundadır.</li>
+    <li>Her mesafeyi iki kez okuyun. Yanlış okuma böyle yakalanır.</li>
+    <li>Direk ve ağaçta gövdenin ortasını esas alın: metreyi gövdenin yanından, ortasının hizasından tutun.</li>
     <li>Eğimde metreyi yatay tutamıyorsanız “Metre yatay değildi”yi açıp iki ucun yükseklik farkını yazın.</li>
   </ul>
   <h3>Kot için su hortumu</h3>
   <ul>
     <li>Şeffaf hortumu suyla doldurun, içinde hava kabarcığı kalmasın.</li>
-    <li>Bir ucu kotu bilinen noktada, öbür ucu yeni noktada dik tutun. Su durulunca iki uçta yerden suya kadar ölçün.</li>
-    <li>Haritadan alınan kotlarda en az 5, harita biriminin ölçtüğü kotlarda 2 bilinen noktayı hortumla bağlayın. Bunu bir kez yapmanız yeter; sonraki noktaları yakındaki herhangi bir noktaya bağlayın.</li>
+    <li>Hortumun iki ucunu iki noktada dik tutun. Su durulunca iki uçta da yerden suya kadar ölçün.</li>
+    <li>Her noktayı yakınındaki bir noktaya bağlayın. Hepsi birbirine bağlanınca aralarındaki kot farkı doğru olur.</li>
+    <li>Nivo ya da lazer terazi varsa onu da kullanabilirsiniz. Su yerine, yatay çizginin yerden yüksekliğini yazın.</li>
   </ul>
   <h3>Hata ne demek?</h3>
   <ul>
-    <li>20 noktanın 19’unda gerçek hata, ekrandaki değerin altında kalır.</li>
-    <li>Hata, kullandığınız bilinen noktalara göredir. Hepsi aynı yöne kaymışsa program bunu göremez.</li>
-    <li>Sonuç, harita mühendisinin yaptığı resmî ölçünün yerine geçmez.</li>
+    <li>Santimetre olarak yazan değer, noktanın öbür noktalara göre hatasıdır. 20 noktanın 19’unda gerçek hata bunun altında kalır.</li>
+    <li>Çizimin bütünü haritada birkaç metre kaymış, biraz da dönmüş olabilir. Bütünün yerini telefonun GPS’i verir, metre bunu düzeltemez.</li>
+    <li>Alanın içindeki uzunluk, alan ve yerleşim için kullanın. Parsel sınırı ve resmî işler için kullanmayın.</li>
+  </ul>
+  <h3>Koordinatı bilinen noktanız olursa</h3>
+  <ul>
+    <li>İki tanesini ekleyip öbür noktalar gibi ölçün. Çizim gerçek yerine oturur.</li>
+    <li>Dört ve daha fazlası varsa noktaları doğrudan onlara da ölçebilirsiniz.</li>
   </ul>
 </dialog>
 

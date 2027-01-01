@@ -1,10 +1,11 @@
 // Projeler ve noktalar yalnızca bu telefonda, tarayıcının kendi deposunda tutulur.
 const ANAHTAR = 'noktaal.v1';
 export const kimlik = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-const AYAR = { alet: 'serit', yeniGoruldu: false, sure: 30, ses: true, kod: '', kodlar: ['Ağaç', 'Çalı', 'Bordür', 'Rögar', 'Vana', 'Direk', 'Köşe'], daire: false, konumAcik: false, kurmadan: false };
+const AYAR = { alet: 'serit', yeni3: false, sure: 30, ses: true, kod: '', kodlar: ['Ağaç', 'Çalı', 'Bordür', 'Rögar', 'Vana', 'Direk', 'Köşe'], daire: false, konumAcik: false, kurmadan: false };
 
-// noktalar: telefonun GPS'iyle alınanlar. Metre bölümü: bilinen (koordinatı bilinen noktalar), yeni (metreyle ölçülenler), mesafe, hortum
-export const yeniProje = (ad, sistem = null) => ({ id: kimlik(), ad, sistem, olusturma: Date.now(), noktalar: [], bilinen: [], yeni: [], mesafe: [], hortum: [] });
+// noktalar: telefonun GPS'iyle alınanlar. bilinen: koordinatı bilinen noktalar (varsa), yeni: yalnızca bilinen noktalara ölçülerek bulunanlar.
+// mesafe ve hortum: herhangi iki nokta arasındaki ölçüler (teyit: yeniden ölçülüp aynı çıkma sayısı). yon: 'solda mı sağda mı' sorusunun yanıtı. cerceve: ilk gönderişte sabitlenen yerler
+export const yeniProje = (ad, sistem = null) => ({ id: kimlik(), ad, sistem, olusturma: Date.now(), noktalar: [], bilinen: [], yeni: [], mesafe: [], hortum: [], yon: null, cerceve: null });
 export const noktaSayisi = p => p.noktalar.length + p.yeni.length;
 // İki okumanın ortalaması; metre eğimliyse iki uç arasındaki kot farkıyla (dh) yataya çevrilir
 export const yatayMesafe = (d1, d2, dh) => { const d = (d1 + d2) / 2; return dh ? Math.sqrt(Math.max(0, d * d - dh * dh)) : d; };
@@ -26,16 +27,22 @@ const yeniDenetle = t => {
   if (!t || typeof t.ad !== 'string') return null; const k = say(t.enlem) && say(t.boylam) && Math.abs(t.enlem) <= 90 && Math.abs(t.boylam) <= 180;
   return { id: kim(t), ad: t.ad.slice(0, 24), kod: metin(t.kod, 24), not: metin(t.not, 300), enlem: k ? t.enlem : null, boylam: k ? t.boylam : null, gpsHata: k && say(t.gpsHata) ? t.gpsHata : null, zaman: say(t.zaman) ? t.zaman : Date.now() };
 };
-const mesafeDenetle = m => !m || !(m.d1 > 0) || !(m.d2 > 0) || !say(m.d1) || !say(m.d2) ? null : { id: kim(m), a: metin(m.a, 40), b: metin(m.b, 40), d1: m.d1, d2: m.d2, dh: say(m.dh) ? m.dh : 0, alet: m.alet === 'lazer' ? 'lazer' : 'serit', zaman: say(m.zaman) ? m.zaman : Date.now() };
+const mesafeDenetle = m => !m || !(m.d1 > 0) || !(m.d2 > 0) || !say(m.d1) || !say(m.d2) ? null : { id: kim(m), a: metin(m.a, 40), b: metin(m.b, 40), d1: m.d1, d2: m.d2, dh: say(m.dh) ? m.dh : 0, alet: m.alet === 'lazer' ? 'lazer' : 'serit', teyit: say(m.teyit) ? m.teyit : 0, zaman: say(m.zaman) ? m.zaman : Date.now() };
 const hortumDenetle = h => !h || ![h.sa, h.sb, h.sa2, h.sb2].every(say) ? null : { id: kim(h), a: metin(h.a, 40), b: metin(h.b, 40), sa: h.sa, sb: h.sb, sa2: h.sa2, sb2: h.sb2, zaman: say(h.zaman) ? h.zaman : Date.now() };
 const dizi = (v, denetle) => Array.isArray(v) ? v.map(denetle).filter(Boolean) : [];
-const uclar = p => { const v = new Set([...p.bilinen, ...p.yeni].map(q => q.id)), tam = m => m.a !== m.b && v.has(m.a) && v.has(m.b); p.mesafe = p.mesafe.filter(tam); p.hortum = p.hortum.filter(tam); return p; };
+const uclar = p => { const v = new Set([...p.bilinen, ...p.yeni, ...p.noktalar].map(q => q.id)), tam = m => m.a !== m.b && v.has(m.a) && v.has(m.b); p.mesafe = p.mesafe.filter(tam); p.hortum = p.hortum.filter(tam); return p; };
+
+const yonDenetle = y => y && [y.a, y.b, y.c].every(v => typeof v === 'string') ? { a: y.a, b: y.b, c: y.c, sol: !!y.sol } : null;
+const cerceveDenetle = c => {
+  const n = dizi(c?.nokta, q => q && typeof q.id === 'string' && say(q.enlem) && say(q.boylam) ? { id: q.id, enlem: q.enlem, boylam: q.boylam, z: say(q.z) ? q.z : null } : null);
+  return n.length >= 2 ? { zaman: say(c.zaman) ? c.zaman : Date.now(), nokta: n } : null;
+};
 
 export function projeDenetle(p) {
   if (!p || typeof p.ad !== 'string' || !Array.isArray(p.noktalar)) return null;
   return uclar({
     id: kim(p), ad: p.ad.slice(0, 40) || 'Proje', sistem: /^(tm|utm)\d\d$/.test(p.sistem) ? p.sistem : null, olusturma: +p.olusturma || Date.now(),
-    noktalar: dizi(p.noktalar, noktaDenetle), bilinen: dizi(p.bilinen, bilinenDenetle), yeni: dizi(p.yeni, yeniDenetle), mesafe: dizi(p.mesafe, mesafeDenetle), hortum: dizi(p.hortum, hortumDenetle)
+    noktalar: dizi(p.noktalar, noktaDenetle), bilinen: dizi(p.bilinen, bilinenDenetle), yeni: dizi(p.yeni, yeniDenetle), mesafe: dizi(p.mesafe, mesafeDenetle), hortum: dizi(p.hortum, hortumDenetle), yon: yonDenetle(p.yon), cerceve: cerceveDenetle(p.cerceve)
   });
 }
 
@@ -73,7 +80,7 @@ export const depo = {
         const var_ = new Set(v[tur].map(n => n.id)), eksik = p[tur].filter(n => !var_.has(n.id)); v[tur].push(...eksik); ek += eksik.length;
         if (tur !== 'bilinen') v[tur].sort((a, b) => a.zaman - b.zaman);
       }
-      uclar(v); nokta += noktaSayisi(v) - once; if (ek) proje++;
+      v.yon ??= p.yon; v.cerceve ??= p.cerceve; uclar(v); nokta += noktaSayisi(v) - once; if (ek) proje++;
     }
     return { proje, nokta };
   }

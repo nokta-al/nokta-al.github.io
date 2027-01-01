@@ -1,6 +1,7 @@
 // Dışa aktarma: NetCAD (NCN), DXF, Excel (CSV), Google Earth (KML).
 // Noktalar { ad, kod, y, x, z, hata, hHata, enlem, boylam, n, dagilim, sure, zaman, not, metre } biçiminde gelir. z yoksa null.
-// metre: doğruysa nokta metreyle ölçülmüştür (hata cm düzeyinde), değilse telefonun GPS'iyle.
+// metre: doğruysa nokta metreyle ölçülmüştür, değilse telefonun GPS'iyle. Bilinen nokta yoksa (serbest) hata noktaların
+// birbirine göre hatasıdır; yerHata çizimin bütününün haritadaki hatasıdır.
 const TR = { ğ: 'g', Ğ: 'G', ş: 's', Ş: 'S', ı: 'i', İ: 'I', ö: 'o', Ö: 'O', ü: 'u', Ü: 'U', ç: 'c', Ç: 'C', â: 'a', Â: 'A', î: 'i', Î: 'I', û: 'u', Û: 'U' };
 
 // NetCAD ve CAD programları Türkçe harfleri sürüme göre bozabildiği için adlar düz harfe çevrilir, boşluk alt çizgi olur.
@@ -68,8 +69,8 @@ export function csv(noktalar) {
   const v = (n, b) => n == null ? '' : n.toFixed(b).replace('.', ',');
   // Hücre içindeki ayraçlar tırnaklanır; =, +, -, @ ile başlayan yazı Excel'de formül sayılmasın diye başına ' konur.
   const y = t => { let s = String(t ?? ''); if (/^[=+\-@\t]/.test(s)) s = "'" + s; return /[;"\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-  const bas = ['Nokta', 'Kod', 'Yöntem', 'Y (sağa)', 'X (yukarı)', 'Z (kot)', 'Yatay hata (± m)', 'Kot hatası (± m)', 'Enlem', 'Boylam', 'Okuma ya da mesafe sayısı', 'Dağılım (m)', 'Süre (sn)', 'Tarih', 'Saat', 'Not'];
-  const sat = noktalar.map(p => [y(p.ad), y(p.kod), p.metre ? 'Metre' : 'GPS', v(p.y, 3), v(p.x, 3), v(p.z, 3), v(p.hata, p.metre ? 3 : 1), v(p.z == null ? null : p.hHata, p.metre ? 3 : 1), v(p.enlem, 8), v(p.boylam, 8), p.n, p.metre ? '' : v(p.dagilim, 2), p.metre ? '' : p.sure, tarih(p.zaman), saat(p.zaman), y(p.not)].join(';'));
+  const bas = ['Nokta', 'Kod', 'Yöntem', 'Y (sağa)', 'X (yukarı)', 'Z (kot)', 'Yatay hata (± m)', 'Kot hatası (± m)', 'Haritadaki yer hatası (± m)', 'Enlem', 'Boylam', 'Okuma ya da mesafe sayısı', 'Dağılım (m)', 'Süre (sn)', 'Tarih', 'Saat', 'Not'];
+  const sat = noktalar.map(p => [y(p.ad), y(p.kod), p.metre ? 'Metre' : 'GPS', v(p.y, 3), v(p.x, 3), v(p.z, 3), v(p.hata, p.metre ? 3 : 1), v(p.z == null ? null : p.hHata, p.metre ? 3 : 1), v(p.metre ? p.yerHata : p.hata, 1), v(p.enlem, 8), v(p.boylam, 8), p.n, p.metre ? '' : v(p.dagilim, 2), p.metre ? '' : p.sure, tarih(p.zaman), saat(p.zaman), y(p.not)].join(';'));
   return '\ufeff' + [bas.join(';'), ...sat].join(SON) + SON;
 }
 
@@ -77,7 +78,7 @@ export function kml(noktalar, baslik) {
   const h = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[c])).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '');
   const n = (v, b) => v == null ? '-' : v.toFixed(b).replace('.', ',');
   return `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${h(baslik)}</name>\n` +
-    noktalar.map(p => `<Placemark><name>${h(p.ad)}</name><description>${h([p.kod, `Y ${n(p.y, 2)}`, `X ${n(p.x, 2)}`, `Z ${n(p.z, 2)}`, p.metre ? `metreyle ölçüldü, hata ${n(p.hata * 100, 1)} cm` : `tahmini hata ±${n(p.hata, 1)} m`, p.not].filter(Boolean).join('\n'))}</description><Point><coordinates>${p.boylam.toFixed(8)},${p.enlem.toFixed(8)},0</coordinates></Point></Placemark>`).join('\n') +
+    noktalar.map(p => `<Placemark><name>${h(p.ad)}</name><description>${h([p.kod, `Y ${n(p.y, 2)}`, `X ${n(p.x, 2)}`, `Z ${n(p.z, 2)}`, p.metre ? `metreyle ölçüldü, ${p.serbest ? 'öbür noktalara göre ' : ''}hata ${n(p.hata * 100, 1)} cm${p.yerHata ? `, haritadaki yeri ±${n(p.yerHata, 1)} m` : ''}` : `tahmini hata ±${n(p.hata, 1)} m`, p.not].filter(Boolean).join('\n'))}</description><Point><coordinates>${p.boylam.toFixed(8)},${p.enlem.toFixed(8)},0</coordinates></Point></Placemark>`).join('\n') +
     '\n</Document></kml>\n';
 }
 

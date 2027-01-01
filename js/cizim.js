@@ -53,9 +53,10 @@ export function krokiSigdir(w, h, ust, alt, noktalar) {
   if (!noktalar.length) return null;
   let y0 = Infinity, y1 = -Infinity, x0 = Infinity, x1 = -Infinity;
   for (const p of noktalar) { const r = Math.min(p.hata || 0, 50); y0 = Math.min(y0, p.y - r); y1 = Math.max(y1, p.y + r); x0 = Math.min(x0, p.x - r); x1 = Math.max(x1, p.x + r); }
-  const gen = Math.max(y1 - y0, 12), yuk = Math.max(x1 - x0, 12), W = w - 48, H = h - ust - alt;
+  const sag = Math.min(70, 20 + 8 * Math.max(...noktalar.map(p => (p.ad ?? '').length))); // en sağdaki noktanın adı da sığsın
+  const gen = Math.max(y1 - y0, 12), yuk = Math.max(x1 - x0, 12), W = w - 24 - sag, H = h - ust - alt;
   const s = Math.min(W / gen, H / yuk);
-  return { s, y: (y0 + y1) / 2, x: (x0 + x1) / 2, ox: w / 2, oy: ust + H / 2 };
+  return { s, y: (y0 + y1) / 2, x: (x0 + x1) / 2, ox: 24 + W / 2, oy: ust + H / 2 };
 }
 
 // g: görünüm {s,y,x,ox,oy}; d: { ust, noktalar, cizgiler, ben:{y,x,hata}|null, secili:id }
@@ -73,8 +74,8 @@ export function krokiCiz(c, g, d) {
   for (let v = Math.ceil((g.x - (h - g.oy) / g.s) / iz) * iz; Y(v) >= d.ust; v += iz) cizgi(x, 0, Y(v), w, Y(v));
 
   // Metreyle ölçülen mesafeler
-  for (const k of d.cizgiler ?? []) { x.setLineDash(k.supheli ? [7, 5] : []); x.lineWidth = k.supheli ? 2.5 : 1.5; x.strokeStyle = k.supheli ? SARI : BEYAZ(k.soluk ? .35 : .7); cizgi(x, X(k.p.y), Y(k.p.x), X(k.q.y), Y(k.q.x)); }
-  x.setLineDash([]);
+  for (const k of d.cizgiler ?? []) { x.setLineDash(k.supheli ? [7, 5] : k.sirada ? [2, 6] : []); x.lineCap = k.sirada ? 'round' : 'butt'; x.lineWidth = k.supheli ? 2.5 : k.sirada ? 3 : 1.5; x.strokeStyle = k.supheli ? SARI : k.sirada ? '#fff' : BEYAZ(.6); cizgi(x, X(k.p.y), Y(k.p.x), X(k.q.y), Y(k.q.x)); }
+  x.setLineDash([]); x.lineCap = 'butt';
 
   // Hata daireleri
   x.lineWidth = 1; x.strokeStyle = BEYAZ(.4); x.fillStyle = BEYAZ(.05);
